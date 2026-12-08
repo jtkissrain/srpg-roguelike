@@ -1,0 +1,167 @@
+import React, { useEffect } from 'react';
+import { Power, RotateCcw, Settings } from 'lucide-react';
+import { useGameStore } from './store/gameStore';
+import { TitleScreen } from './components/TitleScreen';
+import { CampaignMapView } from './components/CampaignMapView';
+import { TacticalView } from './components/TacticalView';
+import {
+  CampView,
+  EndScreenView,
+  MerchantView,
+  ShrineView,
+  VictoryRewardView,
+} from './components/NonCombatViews';
+import { BarracksModal } from './components/BarracksModal';
+import { CodexModal } from './components/CodexModal';
+import { UnitDetailModal } from './components/UnitDetailModal';
+import { SystemMenuModal } from './components/SystemMenuModal';
+import { StageEditorModal } from './components/StageEditorModal';
+
+export const App: React.FC = () => {
+  const screen = useGameStore((s) => s.screen);
+  const showBarracks = useGameStore((s) => s.showBarracks);
+  const showCodex = useGameStore((s) => s.showCodex);
+  const showSystemMenu = useGameStore((s) => s.showSystemMenu);
+  const showStageEditor = useGameStore((s) => s.showStageEditor);
+  const exitedGame = useGameStore((s) => s.exitedGame);
+  const setShowSystemMenu = useGameStore((s) => s.setShowSystemMenu);
+  const setShowBarracks = useGameStore((s) => s.setShowBarracks);
+  const setShowCodex = useGameStore((s) => s.setShowCodex);
+  const setShowStageEditor = useGameStore((s) => s.setShowStageEditor);
+  const reenterFromExit = useGameStore((s) => s.reenterFromExit);
+  const inspectedUnitId = useGameStore((s) => s.inspectedUnitId);
+  const setInspectedUnitId = useGameStore((s) => s.setInspectedUnitId);
+  const units = useGameStore((s) => s.units);
+  const tacticalMap = useGameStore((s) => s.tacticalMap);
+  const toastMessage = useGameStore((s) => s.toastMessage);
+  const clearToast = useGameStore((s) => s.clearToast);
+
+  useEffect(() => {
+    if (!toastMessage) return;
+    const t = setTimeout(() => clearToast(), 3200);
+    return () => clearTimeout(t);
+  }, [toastMessage, clearToast]);
+
+  // Global ESC shortcut: close top-most modal or toggle System Menu
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (exitedGame) return;
+      if (inspectedUnitId) {
+        setInspectedUnitId(null);
+      } else if (showStageEditor) {
+        setShowStageEditor(false);
+      } else if (showCodex) {
+        setShowCodex(false);
+      } else if (showBarracks) {
+        setShowBarracks(false);
+      } else if (showSystemMenu) {
+        setShowSystemMenu(false);
+      } else if (screen !== 'title') {
+        setShowSystemMenu(true);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    exitedGame,
+    inspectedUnitId,
+    showStageEditor,
+    showCodex,
+    showBarracks,
+    showSystemMenu,
+    screen,
+    setInspectedUnitId,
+    setShowStageEditor,
+    setShowCodex,
+    setShowBarracks,
+    setShowSystemMenu,
+  ]);
+
+  const inspectedUnit = inspectedUnitId
+    ? units[inspectedUnitId] ?? tacticalMap?.enemyUnits[inspectedUnitId] ?? null
+    : null;
+  const inspectedIsPlayer = Boolean(inspectedUnitId && units[inspectedUnitId]);
+
+  const showFloatingSystemBtn =
+    !exitedGame &&
+    (screen === 'camp' ||
+      screen === 'merchant' ||
+      screen === 'shrine' ||
+      screen === 'victory_reward');
+
+  if (exitedGame) {
+    return (
+      <div className="h-screen w-screen flex items-center justify-center bg-[#080706] p-6 select-none">
+        <div className="panel-parchment rounded-lg p-9 w-[460px] max-w-[92vw] text-center">
+          <Power className="w-12 h-12 text-[#d4af37] mx-auto mb-3" />
+          <div className="text-xs uppercase tracking-[0.26em] text-[#b39864] font-display">
+            SAFE EXIT · SESSION CLOSED
+          </div>
+          <h2 className="text-2xl font-bold text-[#f6ebd4] mt-2">
+            已安全保存进度并退出游戏
+          </h2>
+          <p className="text-xs text-[#bcae96] mt-2.5 mb-6 leading-relaxed">
+            您的远征存档已自动保存至本地浏览器存储。现在可以安全关闭此页面，或随时重新回到铁誓战纪。
+          </p>
+          <button
+            onClick={reenterFromExit}
+            className="btn-gold px-6 py-2.5 rounded text-sm font-bold inline-flex items-center gap-2 cursor-pointer"
+          >
+            <RotateCcw className="w-4 h-4" />
+            <span>重新进入主菜单</span>
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="h-screen w-screen overflow-hidden relative select-none">
+      {screen === 'title' && <TitleScreen />}
+      {screen === 'campaign' && <CampaignMapView />}
+      {screen === 'tactical' && <TacticalView />}
+      {screen === 'camp' && <CampView />}
+      {screen === 'merchant' && <MerchantView />}
+      {screen === 'shrine' && <ShrineView />}
+      {screen === 'victory_reward' && <VictoryRewardView />}
+      {screen === 'campaign_victory' && <EndScreenView victory />}
+      {screen === 'game_over' && <EndScreenView victory={false} />}
+
+      {/* Floating System Menu button on Camp / Merchant / Shrine / Reward screens */}
+      {showFloatingSystemBtn && (
+        <button
+          onClick={() => setShowSystemMenu(true)}
+          className="fixed top-4 right-5 z-30 btn-iron px-3.5 py-2 rounded text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+          title="系统菜单 (Esc)"
+        >
+          <Settings className="w-4 h-4 text-[#d4af37]" />
+          <span>系统菜单</span>
+        </button>
+      )}
+
+      {showBarracks && <BarracksModal />}
+      {showCodex && <CodexModal />}
+      {showStageEditor && <StageEditorModal />}
+      {showSystemMenu && <SystemMenuModal />}
+      {inspectedUnit && (
+        <UnitDetailModal
+          unit={inspectedUnit}
+          faction={inspectedIsPlayer ? 'player' : 'enemy'}
+          canPromote={inspectedIsPlayer && !tacticalMap}
+          canEditProfile={inspectedIsPlayer}
+          onClose={() => setInspectedUnitId(null)}
+        />
+      )}
+
+      {/* Global Medieval Toast Notification */}
+      {toastMessage && (
+        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[60] panel-parchment border-[#d4af37] px-6 py-2.5 rounded shadow-2xl text-sm text-[#fff1d0] font-semibold pointer-events-none">
+          {toastMessage}
+        </div>
+      )}
+    </div>
+  );
+};
+
+export default App;

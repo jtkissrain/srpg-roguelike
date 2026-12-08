@@ -1,0 +1,426 @@
+import React from 'react';
+import {
+  ArrowRight,
+  Coins,
+  Crown,
+  Flame,
+  Heart,
+  Shield,
+  ShoppingBag,
+  Skull,
+  Sparkles,
+  Trophy,
+  Users,
+} from 'lucide-react';
+import { classRegistry, relicRegistry } from '../engine/registries';
+import { getPortraitDataUrlSync } from '../pixi/textureLoader';
+import { useGameStore } from '../store/gameStore';
+
+export const CampView: React.FC = () => {
+  const campRestAll = useGameStore((s) => s.campRestAll);
+  const campTrainLeadership = useGameStore((s) => s.campTrainLeadership);
+  const setShowBarracks = useGameStore((s) => s.setShowBarracks);
+
+  return (
+    <div className="h-full w-full flex items-center justify-center p-6 bg-[#0a0908]">
+      <div className="panel-parchment rounded-lg p-8 w-[660px] max-w-[94vw] text-center">
+        <div className="mx-auto w-14 h-14 rounded-full bg-[#331a0d] border border-[#fb923c] flex items-center justify-center mb-4">
+          <Flame className="w-7 h-7 text-[#fb923c]" />
+        </div>
+        <div className="text-xs uppercase tracking-[0.25em] text-[#b99b63] font-display">
+          CAMPFIRE SANCTUARY
+        </div>
+        <h2 className="text-3xl font-bold text-[#f6ebd4] mt-1">荒野篝火营地</h2>
+        <p className="text-sm text-[#c4b49a] mt-2 mb-7">
+          夜色降临，篝火驱散了战场寒意。选择一项营地行动（整备与转职随时可打开军营进行）：
+        </p>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-left mb-5">
+          <button
+            onClick={campRestAll}
+            className="panel-stone hover:border-[#4ade80] p-5 rounded-lg transition cursor-pointer group"
+          >
+            <Heart className="w-6 h-6 text-[#4ade80] mb-2 group-hover:scale-110 transition" />
+            <div className="font-bold text-base text-[#f6ebd4]">全军休整疗伤</div>
+            <p className="text-xs text-[#b8a990] mt-1">
+              所有小队与兵营成员生命值完全恢复至 100%。
+            </p>
+          </button>
+
+          <button
+            onClick={campTrainLeadership}
+            className="panel-stone hover:border-[#fbbf24] p-5 rounded-lg transition cursor-pointer group"
+          >
+            <Shield className="w-6 h-6 text-[#fbbf24] mb-2 group-hover:scale-110 transition" />
+            <div className="font-bold text-base text-[#f6ebd4]">战术演练与扩编</div>
+            <p className="text-xs text-[#b8a990] mt-1">
+              所有我方小队最大统御值永久 +6，可容纳更多高阶兵种。
+            </p>
+          </button>
+        </div>
+
+        <button
+          onClick={() => setShowBarracks(true)}
+          className="btn-iron px-5 py-2.5 rounded text-sm font-semibold inline-flex items-center gap-2 cursor-pointer"
+        >
+          <Users className="w-4 h-4 text-[#d4af37]" />
+          <span>打开军营编队与高阶转职</span>
+        </button>
+      </div>
+    </div>
+  );
+};
+
+export const MerchantView: React.FC = () => {
+  const gold = useGameStore((s) => s.gold);
+  const shopOffers = useGameStore((s) => s.shopOffers);
+  const buyShopOffer = useGameStore((s) => s.buyShopOffer);
+  const leaveNonCombatNode = useGameStore((s) => s.leaveNonCombatNode);
+  const setShowBarracks = useGameStore((s) => s.setShowBarracks);
+
+  return (
+    <div className="h-full w-full flex flex-col items-center justify-center p-6 bg-[#0a0908] overflow-y-auto">
+      <div className="panel-parchment rounded-lg p-7 w-[920px] max-w-[96vw]">
+        <div className="flex items-center justify-between border-b border-[#b99b63]/30 pb-4 mb-5">
+          <div className="flex items-center gap-3">
+            <ShoppingBag className="w-6 h-6 text-[#fbbf24]" />
+            <div>
+              <h2 className="text-2xl font-bold text-[#f6ebd4]">黑市行商与佣兵马车</h2>
+              <p className="text-xs text-[#a8997e]">
+                招募新兵种、购置古老遗物或购买兵权敕令提升小队统御上限
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-3">
+            <div className="panel-stone px-4 py-2 rounded font-bold text-[#fbbf24] flex items-center gap-1.5">
+              <Coins className="w-4 h-4" />
+              <span>{gold} G</span>
+            </div>
+            <button
+              onClick={() => setShowBarracks(true)}
+              className="btn-iron px-3.5 py-2 rounded text-xs font-semibold cursor-pointer"
+            >
+              编队整备
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          {shopOffers.map((offer) => {
+            const canBuy = !offer.purchased && gold >= offer.price;
+            if (offer.kind === 'unit' && offer.unit) {
+              const cls = classRegistry.get(offer.unit.classId);
+              if (!cls) return null;
+              return (
+                <div
+                  key={offer.id}
+                  className="panel-stone rounded-lg p-4 flex flex-col justify-between gap-3"
+                >
+                  <div className="flex gap-3">
+                    <img
+                      src={getPortraitDataUrlSync(offer.unit.classId)}
+                      alt={cls.name}
+                      className="w-16 h-24 object-contain rounded border border-[#b99b63]/40 bg-black/50"
+                    />
+                    <div className="text-xs space-y-1">
+                      <div className="font-bold text-sm text-[#f6ebd4]">
+                        {offer.unit.name} · Lv.{offer.unit.level}
+                      </div>
+                      <div className="text-[#fbbf24]">{cls.name}</div>
+                      <div className="text-[#a8997e]">统御 {cls.leadershipCost}</div>
+                      <p className="text-[#bfb097] line-clamp-2">{cls.description}</p>
+                    </div>
+                  </div>
+                  <button
+                    disabled={!canBuy}
+                    onClick={() => buyShopOffer(offer.id)}
+                    className="btn-gold w-full py-2 rounded text-xs font-bold cursor-pointer"
+                  >
+                    {offer.purchased ? '已招募' : `雇佣佣兵 · ${offer.price} G`}
+                  </button>
+                </div>
+              );
+            }
+
+            if (offer.kind === 'relic' && offer.relicId) {
+              const relic = relicRegistry.get(offer.relicId);
+              if (!relic) return null;
+              return (
+                <div
+                  key={offer.id}
+                  className="panel-stone rounded-lg p-4 flex flex-col justify-between gap-3"
+                >
+                  <div>
+                    <div className="text-[10px] uppercase tracking-wider text-[#c084fc] font-display">
+                      RELIC · {relic.rarity}
+                    </div>
+                    <div className="font-bold text-base text-[#f7e2aa] mt-1">{relic.name}</div>
+                    <p className="text-xs text-[#c8baa0] mt-1.5 leading-relaxed">
+                      {relic.description}
+                    </p>
+                  </div>
+                  <button
+                    disabled={!canBuy}
+                    onClick={() => buyShopOffer(offer.id)}
+                    className="btn-gold w-full py-2 rounded text-xs font-bold cursor-pointer"
+                  >
+                    {offer.purchased ? '已购入' : `购买遗物 · ${offer.price} G`}
+                  </button>
+                </div>
+              );
+            }
+
+            return (
+              <div
+                key={offer.id}
+                className="panel-stone rounded-lg p-4 flex flex-col justify-between gap-3"
+              >
+                <div>
+                  <div className="text-[10px] uppercase tracking-wider text-[#38bdf8] font-display">
+                    IMPERIAL EDICT
+                  </div>
+                  <div className="font-bold text-base text-[#f6ebd4] mt-1">
+                    统御扩编敕令 (+{offer.leadershipAmount})
+                  </div>
+                  <p className="text-xs text-[#c8baa0] mt-1.5 leading-relaxed">
+                    所有我方远征小队最大统御值永久 +{offer.leadershipAmount}。
+                  </p>
+                </div>
+                <button
+                  disabled={!canBuy}
+                  onClick={() => buyShopOffer(offer.id)}
+                  className="btn-gold w-full py-2 rounded text-xs font-bold cursor-pointer"
+                >
+                  {offer.purchased ? '已签署' : `购买敕令 · ${offer.price} G`}
+                </button>
+              </div>
+            );
+          })}
+        </div>
+
+        <div className="mt-6 flex justify-end">
+          <button
+            onClick={leaveNonCombatNode}
+            className="btn-crimson px-6 py-2.5 rounded text-sm font-bold flex items-center gap-1.5 cursor-pointer"
+          >
+            <span>离开黑市，继续行军</span>
+            <ArrowRight className="w-4 h-4" />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export const ShrineView: React.FC = () => {
+  const shrineRelicChoices = useGameStore((s) => s.shrineRelicChoices);
+  const chooseShrineRelic = useGameStore((s) => s.chooseShrineRelic);
+  const chooseShrineBlessingHeal = useGameStore((s) => s.chooseShrineBlessingHeal);
+
+  return (
+    <div className="h-full w-full flex items-center justify-center p-6 bg-[#0a0908]">
+      <div className="panel-parchment rounded-lg p-8 w-[780px] max-w-[95vw] text-center">
+        <div className="mx-auto w-14 h-14 rounded-full bg-[#241538] border border-[#c084fc] flex items-center justify-center mb-4">
+          <Sparkles className="w-7 h-7 text-[#c084fc]" />
+        </div>
+        <div className="text-xs uppercase tracking-[0.25em] text-[#c084fc] font-display">
+          ANCIENT OATH SHRINE
+        </div>
+        <h2 className="text-3xl font-bold text-[#f6ebd4] mt-1">古老铁誓祭坛</h2>
+        <p className="text-sm text-[#c4b49a] mt-2 mb-6">
+          古老石碑镌刻着先驱骑士团的铭文，请选择一项神圣赐福：
+        </p>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 text-left mb-5">
+          {shrineRelicChoices.map((rId) => {
+            const r = relicRegistry.get(rId);
+            if (!r) return null;
+            return (
+              <button
+                key={rId}
+                onClick={() => chooseShrineRelic(rId)}
+                className="panel-stone hover:border-[#c084fc] p-4 rounded-lg transition cursor-pointer flex flex-col justify-between"
+              >
+                <div>
+                  <div className="text-[10px] uppercase text-[#c084fc] font-display">
+                    赐予遗物
+                  </div>
+                  <div className="font-bold text-base text-[#f6ebd4] mt-1">{r.name}</div>
+                  <p className="text-xs text-[#bfb097] mt-1.5 leading-relaxed">
+                    {r.description}
+                  </p>
+                </div>
+                <div className="text-xs text-[#d4af37] font-semibold mt-4">选择此遗物 →</div>
+              </button>
+            );
+          })}
+        </div>
+
+        <button
+          onClick={chooseShrineBlessingHeal}
+          className="btn-iron px-6 py-2.5 rounded text-sm font-semibold cursor-pointer"
+        >
+          或接受英灵祈福：全军回复满血并获得 +65 经验值
+        </button>
+      </div>
+    </div>
+  );
+};
+
+export const VictoryRewardView: React.FC = () => {
+  const reward = useGameStore((s) => s.victoryReward);
+  const claimRecruitReward = useGameStore((s) => s.claimRecruitReward);
+  const claimRelicReward = useGameStore((s) => s.claimRelicReward);
+  const proceedAfterVictoryReward = useGameStore((s) => s.proceedAfterVictoryReward);
+  const setShowBarracks = useGameStore((s) => s.setShowBarracks);
+
+  if (!reward) return null;
+
+  return (
+    <div className="h-full w-full flex items-center justify-center p-6 bg-[#0a0908] overflow-y-auto">
+      <div className="panel-parchment rounded-lg p-7 w-[900px] max-w-[96vw]">
+        <div className="text-center border-b border-[#b99b63]/30 pb-5 mb-6">
+          <Trophy className="w-10 h-10 text-[#fbbf24] mx-auto mb-2" />
+          <div className="text-xs uppercase tracking-[0.28em] text-[#d4af37] font-display">
+            {reward.isActBoss ? 'ACT BOSS VANQUISHED' : 'BATTLEFIELD VICTORY'}
+          </div>
+          <h2 className="text-3xl font-bold text-[#f7ecd5] mt-1">
+            {reward.isActBoss ? '关隘告破 · 凯旋大捷' : '战役胜利 · 瓜分战利品'}
+          </h2>
+          <div className="mt-3 inline-flex items-center gap-4 px-5 py-1.5 rounded-full bg-black/45 border border-[#b99b63]/40 text-sm">
+            <span className="text-[#fbbf24] font-bold">+{reward.gold} 金币已入库</span>
+            <span className="text-[#7dd3fc]">参战成员已获得实战经验</span>
+          </div>
+        </div>
+
+        {/* Recruit 1 of 3 */}
+        <div className="mb-6">
+          <div className="text-xs uppercase tracking-widest text-[#d4af37] font-display mb-2.5">
+            战后招降 / 招募兵员（三选一） {reward.claimedRecruit && '· 已领取'}
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+            {reward.recruitChoices.map((u) => {
+              const cls = classRegistry.get(u.classId);
+              if (!cls) return null;
+              return (
+                <div
+                  key={u.id}
+                  className="panel-stone rounded-lg p-3.5 flex flex-col justify-between gap-3"
+                >
+                  <div className="flex gap-3">
+                    <img
+                      src={getPortraitDataUrlSync(u.classId)}
+                      alt={cls.name}
+                      className="w-14 h-[84px] object-contain rounded border border-[#b99b63]/40 bg-black/50"
+                    />
+                    <div className="text-xs space-y-0.5">
+                      <div className="font-bold text-sm text-[#f6ebd4]">
+                        {u.name} · Lv.{u.level}
+                      </div>
+                      <div className="text-[#fbbf24]">{cls.name}</div>
+                      <div className="text-[#a8997e]">统御 {cls.leadershipCost}</div>
+                      <p className="text-[#bfb097] line-clamp-2">{cls.description}</p>
+                    </div>
+                  </div>
+                  <button
+                    disabled={reward.claimedRecruit}
+                    onClick={() => claimRecruitReward(u.id)}
+                    className="btn-gold w-full py-1.5 rounded text-xs font-bold cursor-pointer"
+                  >
+                    {reward.claimedRecruit ? '已选择兵员' : '招入兵营'}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Elite / Boss Relic Choice */}
+        {reward.relicChoices.length > 0 && (
+          <div className="mb-6">
+            <div className="text-xs uppercase tracking-widest text-[#c084fc] font-display mb-2.5">
+              精锐 / 首领遗物奖励（三选一） {reward.claimedRelic && '· 已领取'}
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+              {reward.relicChoices.map((rId) => {
+                const r = relicRegistry.get(rId);
+                if (!r) return null;
+                return (
+                  <button
+                    key={rId}
+                    disabled={reward.claimedRelic}
+                    onClick={() => claimRelicReward(rId)}
+                    className="panel-stone hover:border-[#c084fc] disabled:opacity-50 p-3.5 rounded-lg text-left transition cursor-pointer"
+                  >
+                    <div className="font-bold text-sm text-[#f7e2aa]">{r.name}</div>
+                    <p className="text-xs text-[#bfb097] mt-1">{r.description}</p>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        <div className="flex items-center justify-between pt-3 border-t border-[#b99b63]/25">
+          <button
+            onClick={() => setShowBarracks(true)}
+            className="btn-iron px-4 py-2.5 rounded text-sm font-semibold flex items-center gap-1.5 cursor-pointer"
+          >
+            <Users className="w-4 h-4 text-[#d4af37]" />
+            <span>立即打开军营编队</span>
+          </button>
+          <button
+            onClick={proceedAfterVictoryReward}
+            className="btn-gold px-7 py-2.5 rounded text-sm font-bold flex items-center gap-2 cursor-pointer"
+          >
+            <span>{reward.isActBoss ? '进军下一幕远征' : '返回战役路线图'}</span>
+            <ArrowRight className="w-4 h-4" />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export const EndScreenView: React.FC<{ victory: boolean }> = ({ victory }) => {
+  const startNewRun = useGameStore((s) => s.startNewRun);
+  const returnToTitle = useGameStore((s) => s.returnToTitle);
+
+  return (
+    <div className="h-full w-full flex items-center justify-center p-6 bg-[#090807]">
+      <div className="panel-parchment rounded-lg p-10 w-[520px] max-w-[92vw] text-center">
+        {victory ? (
+          <Crown className="w-14 h-14 text-[#fbbf24] mx-auto mb-3" />
+        ) : (
+          <Skull className="w-14 h-14 text-[#ef4444] mx-auto mb-3" />
+        )}
+        <h2
+          className={`text-4xl font-bold ${
+            victory ? 'text-[#fde047]' : 'text-[#ef4444]'
+          }`}
+        >
+          {victory ? '铁誓凯旋 · 圣城收复' : '战旗折戟 · 远征终结'}
+        </h2>
+        <p className="text-sm text-[#c4b49a] mt-3 mb-7 leading-relaxed">
+          {victory
+            ? '你率领铁誓军团踏破三幕血月防线，以钢铁阵型与精妙连携谱写了不朽史诗！'
+            : '所有远征小队皆已覆没于荒原。整理战法、重组 3×3 战阵，再次吹响铁誓号角吧。'}
+        </p>
+        <div className="flex gap-3 justify-center">
+          <button
+            onClick={() => startNewRun()}
+            className="btn-gold px-6 py-3 rounded font-bold text-sm cursor-pointer"
+          >
+            开启新远征
+          </button>
+          <button
+            onClick={returnToTitle}
+            className="btn-iron px-6 py-3 rounded font-semibold text-sm cursor-pointer"
+          >
+            返回主菜单
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};

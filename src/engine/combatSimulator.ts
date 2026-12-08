@@ -1,0 +1,590 @@
+// ============================================================================
+// Pure TypeScript 3x3 Squad Auto-Battle Simulator
+// Inspired by Unicorn Overlord (AP/PP reactive triggers) & Symphony of War (3x3)
+// ============================================================================
+
+import type {
+  BattleResult,
+  CombatEvent,
+  CombatForecast,
+  CombatUnitSnapshot,
+  Faction,
+  GridCol,
+  GridRow,
+  SkillDef,
+  SkillTrigger,
+  Squad,
+  TerrainDef,
+  UnitInstance,
+} from './types';
+import { classRegistry, relicRegistry, skillRegistry } from './registries';
+import { applyStatusModifiers, computeUnitStats } from './statCalculator';
+import {
+  evaluateConditions,
+  executeEffectPrimitives,
+  ResolverContext,
+  selectTargets,
+  TriggerPayload,
+} from './skillResolver';
+import { SeededRNG } from './rng';
+
+export interface SimulateBattleInput {
+  seed: number;
+  attackerSquad: Squad;
+  defenderSquad: Squad;
+  unitsById: Record<string, UnitInstance>;
+  playerRelicIds: readonly string[];
+  attackerTerrain?: TerrainDef;
+  defenderTerrain?: TerrainDef;
+  backgroundId?: string;
+}
+
+function buildSnapshot(
+  unit: UnitInstance,
+  faction: Faction,
+  relicIds: readonly string[],
+  terrain?: TerrainDef
+): CombatUnitSnapshot {
+  const activeRelics = faction === 'player' ? relicIds : [];
+  const stats = computeUnitStats(unit, activeRelics, terrain);
+  const hp = Math.min(stats.maxHp, Math.max(0, unit.currentHp));
+
+  const statuses: CombatUnitSnapshot['statuses'] = [];
+  if (faction === 'player') {
+    const cls = classRegistry.get(unit.classId);
+    for (const rId of relicIds) {
+      const relic = relicRegistry.get(rId);
+      const st = relic?.modifiers.startingStatus;
+      if (st && (!st.roleFilter || cls?.role === st.roleFilter)) {
+        statuses.push({ id: st.statusId, duration: st.duration });
+      }
+    }
+  }
+
+  return {
+    unitId: unit.id,
+    name: unit.name,
+    classId: unit.classId,
+    faction,
+    row: (unit.row ?? 1) as GridRow,
+    col: (unit.col ?? 2) as GridCol,
+    level: unit.level,
+    hp,
+    maxHp: stats.maxHp,
+    shield: 0,
+    ap: stats.ap,
+    maxAp: stats.ap,
+    pp: stats.pp,
+    maxPp: stats.pp,
+    stats,
+    alive: hp > 0,
+    statuses,
+  };
+}
+
+function getSkillsForTrigger(
+  unit: CombatUnitSnapshot,
+  allUnitDefs: Record<string, UnitInstance>,
+  trigger: SkillTrigger
+): SkillDef[] {
+  const inst = allUnitDefs[unit.unitId];
+  const ids = inst ? inst.skillIds : classRegistry.get(unit.classId)?.defaultSkills ?? [];
+  const list: SkillDef[] = [];
+  for (const id of ids) {
+    const sk = skillRegistry.get(id);
+    if (sk && sk.trigger === trigger) {
+      list.push(sk);
+    }
+  }
+  list.sort((a, b) => b.priority - a.priority);
+  return list;
+}
+
+function isSquadAlive(units: CombatUnitSnapshot[], faction: Faction): boolean {
+  return units.some((u) => u.faction === faction && u.alive);
+}
+
+function hasAnyApLeft(units: CombatUnitSnapshot[]): boolean {
+  return units.some((u) => u.alive && u.ap > 0);
+}
+
+export function simulateSquadBattle(input: SimulateBattleInput): BattleResult {
+  const rng = new SeededRNG(input.seed);
+  const events: CombatEvent[] = [];
+
+  const backgroundId =
+    input.backgroundId ?? input.defenderTerrain?.backgroundId ?? 'bg_ashen_plains';
+
+  const units: CombatUnitSnapshot[] = [];
+
+  for (const uid of input.attackerSquad.unitIds) {
+    const u = input.unitsById[uid];
+    if (u && u.currentHp > 0) {
+      units.push(
+        buildSnapshot(u, input.attackerSquad.faction, input.playerRelicIds, input.attackerTerrain)
+      );
+    }
+  }
+
+  for (const uid of input.defenderSquad.unitIds) {
+    const u = input.unitsById[uid];
+    if (u && u.currentHp > 0) {
+      units.push(
+        buildSnapshot(u, input.defenderSquad.faction, input.playerRelicIds, input.defenderTerrain)
+      );
+    }
+  }
+
+  const initialUnits: CombatUnitSnapshot[] = units.map((u) => ({
+    ...u,
+    stats: { ...u.stats },
+    statuses: u.statuses.map((s) => ({ ...s })),
+  }));
+
+  let playerDamageBonusPct = 0;
+  for (const rId of input.playerRelicIds) {
+    playerDamageBonusPct += relicRegistry.get(rId)?.modifiers.damageBonusPct ?? 0;
+  }
+
+  const ctx: ResolverContext = {
+    units,
+    rng,
+    events,
+    attackerFaction: input.attackerSquad.faction,
+    playerDamageBonusPct,
+    totals: { attackerDamage: 0, defenderDamage: 0 },
+  };
+
+  events.push({
+    type: 'battle_start',
+    attackerSquadName: input.attackerSquad.name,
+    defenderSquadName: input.defenderSquad.name,
+    backgroundId,
+  });
+
+  // Helper: trigger reactive passives for a specific faction & trigger event
+  const runReactiveTrigger = (
+    trigger: SkillTrigger,
+    reactorFaction: Faction,
+    payload: TriggerPayload,
+    maxReactors = 1
+  ) => {
+    const candidates = units
+      .filter((u) => u.alive && u.faction === reactorFaction && u.pp > 0)
+      .sort(
+        (a, b) =>
+          applyStatusModifiers(b.stats, b.statuses).spd -
+          applyStatusModifiers(a.stats, a.statuses).spd
+      );
+
+    let fired = 0;
+    for (const actor of candidates) {
+      if (fired >= maxReactors) break;
+      const skills = getSkillsForTrigger(actor, input.unitsById, trigger);
+      for (const sk of skills) {
+        if (actor.pp < sk.cost) continue;
+        if (!evaluateConditions(actor, sk.conditions, payload)) continue;
+        const targets = selectTargets(actor, sk.targetRule, units, payload);
+        if (targets.length === 0) continue;
+
+        actor.pp -= sk.cost;
+        events.push({
+          type: 'skill_activate',
+          actorId: actor.unitId,
+          skillId: sk.id,
+          skillName: sk.name,
+          kind: 'passive',
+          costType: 'PP',
+          cost: sk.cost,
+          targetIds: targets.map((t) => t.unitId),
+          vfx: sk.vfx,
+          actorApAfter: actor.ap,
+          actorPpAfter: actor.pp,
+        });
+
+        executeEffectPrimitives(ctx, actor, sk, targets);
+        fired++;
+        break;
+      }
+    }
+  };
+
+  // Helper: Guard Intercept check before damage lands on a target
+  const tryGuardIntercept = (
+    endangeredTarget: CombatUnitSnapshot,
+    incomingDamageType: 'physical' | 'magical' | 'true'
+  ): { guardian: CombatUnitSnapshot; reductionPct: number } | null => {
+    const allies = units
+      .filter(
+        (u) =>
+          u.alive &&
+          u.faction === endangeredTarget.faction &&
+          u.unitId !== endangeredTarget.unitId &&
+          u.pp > 0
+      )
+      .sort((a, b) => b.col - a.col || b.stats.def - a.stats.def);
+
+    for (const guardian of allies) {
+      const guardSkills = getSkillsForTrigger(guardian, input.unitsById, 'on_ally_attacked');
+      for (const sk of guardSkills) {
+        if (guardian.pp < sk.cost) continue;
+        const guardEff = sk.effects.find((e) => e.type === 'guard_intercept');
+        if (!guardEff || guardEff.type !== 'guard_intercept') continue;
+
+        const payload: TriggerPayload = {
+          subjectUnit: endangeredTarget,
+          incomingDamageType,
+        };
+        if (!evaluateConditions(guardian, sk.conditions, payload)) continue;
+
+        guardian.pp -= sk.cost;
+        events.push({
+          type: 'guard_intercept',
+          guardianId: guardian.unitId,
+          protectedId: endangeredTarget.unitId,
+          skillName: sk.name,
+          damageReductionPct: guardEff.damageReductionPct,
+          guardianPpAfter: guardian.pp,
+        });
+
+        if (guardEff.grantStatus) {
+          const existing = guardian.statuses.find((s) => s.id === guardEff.grantStatus!.statusId);
+          if (existing) {
+            existing.duration = Math.max(existing.duration, guardEff.grantStatus.duration);
+          } else {
+            guardian.statuses.push({
+              id: guardEff.grantStatus.statusId,
+              duration: guardEff.grantStatus.duration,
+            });
+          }
+          events.push({
+            type: 'status_apply',
+            sourceId: guardian.unitId,
+            targetId: guardian.unitId,
+            statusId: guardEff.grantStatus.statusId,
+            duration: guardEff.grantStatus.duration,
+          });
+        }
+
+        // Apply any secondary self-shield/buff effects on the guard skill
+        const extraEffects = sk.effects.filter((e) => e.type !== 'guard_intercept');
+        if (extraEffects.length > 0) {
+          executeEffectPrimitives(
+            ctx,
+            guardian,
+            { ...sk, effects: extraEffects },
+            [guardian]
+          );
+        }
+
+        return { guardian, reductionPct: guardEff.damageReductionPct };
+      }
+    }
+    return null;
+  };
+
+  // Phase 0: Battle Start Passives (both factions, sorted by speed)
+  const openers = [...units].sort((a, b) => b.stats.spd - a.stats.spd);
+  for (const actor of openers) {
+    if (!actor.alive || actor.pp <= 0) continue;
+    const skills = getSkillsForTrigger(actor, input.unitsById, 'on_battle_start');
+    for (const sk of skills) {
+      if (actor.pp < sk.cost) continue;
+      if (!evaluateConditions(actor, sk.conditions)) continue;
+      const targets = selectTargets(actor, sk.targetRule, units);
+      if (targets.length === 0) continue;
+
+      actor.pp -= sk.cost;
+      events.push({
+        type: 'skill_activate',
+        actorId: actor.unitId,
+        skillId: sk.id,
+        skillName: sk.name,
+        kind: 'passive',
+        costType: 'PP',
+        cost: sk.cost,
+        targetIds: targets.map((t) => t.unitId),
+        vfx: sk.vfx,
+        actorApAfter: actor.ap,
+        actorPpAfter: actor.pp,
+      });
+      executeEffectPrimitives(ctx, actor, sk, targets);
+      break;
+    }
+  }
+
+  // Main Tactical Auto-Battle Rounds (max 4 rounds like Unicorn Overlord / Symphony of War exchanges)
+  let roundsCompleted = 0;
+  const MAX_ROUNDS = 4;
+
+  for (let round = 1; round <= MAX_ROUNDS; round++) {
+    if (!isSquadAlive(units, 'player') || !isSquadAlive(units, 'enemy')) break;
+    if (!hasAnyApLeft(units)) break;
+
+    roundsCompleted = round;
+    events.push({ type: 'round_start', round });
+
+    const turnOrder = units
+      .filter((u) => u.alive && u.ap > 0)
+      .sort((a, b) => {
+        const spdDiff =
+          applyStatusModifiers(b.stats, b.statuses).spd -
+          applyStatusModifiers(a.stats, a.statuses).spd;
+        if (spdDiff !== 0) return spdDiff;
+        // Initiating attacker wins speed ties
+        if (a.faction !== b.faction) {
+          return a.faction === input.attackerSquad.faction ? -1 : 1;
+        }
+        return b.col - a.col || a.row - b.row;
+      });
+
+    for (const actor of turnOrder) {
+      if (!actor.alive || actor.ap <= 0) continue;
+      if (!isSquadAlive(units, 'player') || !isSquadAlive(units, 'enemy')) break;
+
+      // Check stun
+      const stunIdx = actor.statuses.findIndex((s) => s.id === 'stun' && s.duration > 0);
+      if (stunIdx >= 0) {
+        actor.statuses.splice(stunIdx, 1);
+        actor.ap = Math.max(0, actor.ap - 1);
+        events.push({
+          type: 'points_change',
+          targetId: actor.unitId,
+          pointType: 'AP',
+          delta: -1,
+          valueAfter: actor.ap,
+        });
+        continue;
+      }
+
+      const activeSkills = getSkillsForTrigger(actor, input.unitsById, 'on_turn');
+      let chosenSkill: SkillDef | null = null;
+      let chosenTargets: CombatUnitSnapshot[] = [];
+
+      for (const sk of activeSkills) {
+        if (actor.ap < sk.cost) continue;
+        if (!evaluateConditions(actor, sk.conditions)) continue;
+        const targets = selectTargets(actor, sk.targetRule, units);
+        if (targets.length === 0) continue;
+        // Skip heal-only skills if all targets are at full HP
+        const isPureHeal =
+          sk.effects.every((e) => e.type === 'heal' || e.type === 'cleanse') &&
+          targets.every((t) => t.hp >= t.maxHp);
+        if (isPureHeal) continue;
+
+        chosenSkill = sk;
+        chosenTargets = targets;
+        break;
+      }
+
+      if (!chosenSkill) continue;
+
+      actor.ap -= chosenSkill.cost;
+      events.push({
+        type: 'skill_activate',
+        actorId: actor.unitId,
+        skillId: chosenSkill.id,
+        skillName: chosenSkill.name,
+        kind: 'active',
+        costType: 'AP',
+        cost: chosenSkill.cost,
+        targetIds: chosenTargets.map((t) => t.unitId),
+        vfx: chosenSkill.vfx,
+        actorApAfter: actor.ap,
+        actorPpAfter: actor.pp,
+      });
+
+      const summary = executeEffectPrimitives(
+        ctx,
+        actor,
+        chosenSkill,
+        chosenTargets,
+        tryGuardIntercept
+      );
+
+      // Post-attack Reactive Triggers
+      if (summary.damagedTargets.length > 0) {
+        const enemyFaction: Faction = actor.faction === 'player' ? 'enemy' : 'player';
+
+        // 1. Counterattack (on_self_hit) on damaged targets still alive
+        for (const victim of summary.damagedTargets) {
+          if (!victim.alive || !actor.alive || victim.pp <= 0) continue;
+          const counters = getSkillsForTrigger(victim, input.unitsById, 'on_self_hit');
+          for (const csk of counters) {
+            if (victim.pp < csk.cost) continue;
+            const payload: TriggerPayload = {
+              subjectUnit: actor,
+              incomingDamageType: summary.primaryDamageType,
+            };
+            if (!evaluateConditions(victim, csk.conditions, payload)) continue;
+            const cTargets = selectTargets(victim, csk.targetRule, units, payload);
+            if (cTargets.length === 0) continue;
+
+            victim.pp -= csk.cost;
+            events.push({
+              type: 'skill_activate',
+              actorId: victim.unitId,
+              skillId: csk.id,
+              skillName: csk.name,
+              kind: 'passive',
+              costType: 'PP',
+              cost: csk.cost,
+              targetIds: cTargets.map((t) => t.unitId),
+              vfx: csk.vfx,
+              actorApAfter: victim.ap,
+              actorPpAfter: victim.pp,
+            });
+            executeEffectPrimitives(ctx, victim, csk, cTargets);
+            break;
+          }
+        }
+
+        // 2. Ally Follow-up / Pursuit (on_after_ally_attack)
+        const survivingTarget = summary.damagedTargets.find((t) => t.alive);
+        if (survivingTarget) {
+          runReactiveTrigger(
+            'on_after_ally_attack',
+            actor.faction,
+            { subjectUnit: survivingTarget },
+            1
+          );
+        }
+
+        // 3. Emergency Medic Heal (on_ally_damaged) on defender's side
+        const woundedDefender = summary.damagedTargets
+          .filter((t) => t.alive)
+          .sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp)[0];
+        if (woundedDefender) {
+          runReactiveTrigger(
+            'on_ally_damaged',
+            enemyFaction,
+            { subjectUnit: woundedDefender },
+            1
+          );
+        }
+      }
+    }
+
+    // End of round: DoTs, Regen, status durations
+    for (const u of units) {
+      if (!u.alive) continue;
+      for (const st of [...u.statuses]) {
+        if (!u.alive) break;
+        if (st.id === 'burn' || st.id === 'bleed' || st.id === 'poison') {
+          const pct = st.id === 'poison' ? 0.1 : st.id === 'burn' ? 0.09 : 0.08;
+          const dmg = Math.max(3, Math.round(u.maxHp * pct));
+          u.hp = Math.max(0, u.hp - dmg);
+          if (u.faction === input.attackerSquad.faction) {
+            ctx.totals.defenderDamage += dmg;
+          } else {
+            ctx.totals.attackerDamage += dmg;
+          }
+          events.push({
+            type: 'status_tick',
+            targetId: u.unitId,
+            statusId: st.id,
+            deltaHp: -dmg,
+            targetHpAfter: u.hp,
+          });
+          if (u.hp <= 0) {
+            u.alive = false;
+            events.push({ type: 'unit_death', unitId: u.unitId });
+          }
+        } else if (st.id === 'regen' && u.hp < u.maxHp) {
+          const heal = Math.max(4, Math.round(u.maxHp * 0.1));
+          u.hp = Math.min(u.maxHp, u.hp + heal);
+          events.push({
+            type: 'status_tick',
+            targetId: u.unitId,
+            statusId: st.id,
+            deltaHp: heal,
+            targetHpAfter: u.hp,
+          });
+        }
+        st.duration -= 1;
+      }
+      u.statuses = u.statuses.filter((s) => s.duration > 0);
+    }
+
+    // Round end passives
+    runReactiveTrigger('on_round_end', 'player', {}, 1);
+    runReactiveTrigger('on_round_end', 'enemy', {}, 1);
+  }
+
+  // Determine winner (wipeout or higher total damage ratio)
+  const playerAlive = isSquadAlive(units, 'player');
+  const enemyAlive = isSquadAlive(units, 'enemy');
+
+  let winner: Faction | 'draw';
+  if (playerAlive && !enemyAlive) {
+    winner = 'player';
+  } else if (enemyAlive && !playerAlive) {
+    winner = 'enemy';
+  } else if (ctx.totals.attackerDamage > ctx.totals.defenderDamage) {
+    winner = input.attackerSquad.faction;
+  } else if (ctx.totals.defenderDamage > ctx.totals.attackerDamage) {
+    winner = input.defenderSquad.faction;
+  } else {
+    winner = 'draw';
+  }
+
+  events.push({
+    type: 'battle_end',
+    winner,
+    attackerTotalDamage: ctx.totals.attackerDamage,
+    defenderTotalDamage: ctx.totals.defenderDamage,
+    rounds: roundsCompleted,
+  });
+
+  const attackerCasualties = units.filter(
+    (u) => u.faction === input.attackerSquad.faction && !u.alive
+  ).length;
+  const defenderCasualties = units.filter(
+    (u) => u.faction === input.defenderSquad.faction && !u.alive
+  ).length;
+
+  const xpEarned =
+    35 + defenderCasualties * 25 + (winner === 'player' ? 30 : 10);
+
+  return {
+    seed: input.seed,
+    attackerSquadId: input.attackerSquad.id,
+    defenderSquadId: input.defenderSquad.id,
+    backgroundId,
+    initialUnits,
+    finalUnits: units,
+    events,
+    winner,
+    attackerTotalDamage: ctx.totals.attackerDamage,
+    defenderTotalDamage: ctx.totals.defenderDamage,
+    attackerCasualties,
+    defenderCasualties,
+    xpEarned,
+  };
+}
+
+/** Runs a deterministic forecast preview before committing an engagement */
+export function forecastSquadBattle(input: SimulateBattleInput): CombatForecast {
+  const result = simulateSquadBattle(input);
+
+  const atkUnits = result.finalUnits.filter(
+    (u) => u.faction === input.attackerSquad.faction
+  );
+  const defUnits = result.finalUnits.filter(
+    (u) => u.faction === input.defenderSquad.faction
+  );
+
+  const sumHp = (arr: CombatUnitSnapshot[]) => arr.reduce((a, b) => a + b.hp, 0);
+  const sumMax = (arr: CombatUnitSnapshot[]) =>
+    Math.max(1, arr.reduce((a, b) => a + b.maxHp, 0));
+
+  return {
+    attackerExpectedDmg: result.attackerTotalDamage,
+    defenderExpectedDmg: result.defenderTotalDamage,
+    attackerExpectedLosses: result.attackerCasualties,
+    defenderExpectedLosses: result.defenderCasualties,
+    attackerRemainingHpPct: Math.round((sumHp(atkUnits) / sumMax(atkUnits)) * 100),
+    defenderRemainingHpPct: Math.round((sumHp(defUnits) / sumMax(defUnits)) * 100),
+    predictedWinner: result.winner,
+  };
+}
