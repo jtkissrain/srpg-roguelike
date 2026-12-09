@@ -4,7 +4,7 @@
 
 export type Faction = 'player' | 'enemy';
 
-export type DifficultyLevel = 'casual' | 'standard' | 'hardcore';
+export type DifficultyLevel = 'standard' | 'hardcore' | 'nightmare';
 
 export type UnitGender = 'male' | 'female' | 'unknown';
 
@@ -253,7 +253,10 @@ export interface UnitInstance {
   row?: GridRow;
   col?: GridCol;
   skillIds: string[];
+  /** Permanent bonus stats (includes stats inherited from previous class tiers upon promotion) */
   bonusStats?: Partial<BaseStats>;
+  /** Career lineage of previous class IDs */
+  promotionHistory?: string[];
 }
 
 export interface Squad {
@@ -286,6 +289,9 @@ export interface RelicDef {
     healAfterBattlePct?: number;
     startingStatus?: { statusId: StatusId; duration: number; roleFilter?: UnitRole };
     damageBonusPct?: number;
+    moveRangeBonus?: number;
+    attackRangeBonus?: number;
+    xpBonusPct?: number;
   };
 }
 
@@ -489,6 +495,7 @@ export interface TacticalMapState {
   playerSquadsDeployed: string[];
   battleLog: string[];
   isCustomStage?: boolean;
+  customRewardGold?: number;
 }
 
 export interface CustomStageEnemySpec {

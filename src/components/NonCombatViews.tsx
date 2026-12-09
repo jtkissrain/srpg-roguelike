@@ -13,8 +13,10 @@ import {
   Users,
 } from 'lucide-react';
 import { classRegistry, relicRegistry } from '../engine/registries';
+import { TOTAL_CAMPAIGN_ACTS } from '../engine/campaignGenerator';
 import { getPortraitDataUrlSync } from '../pixi/textureLoader';
 import { useGameStore } from '../store/gameStore';
+import { RELIC_RARITY_STYLES } from './relicStyles';
 
 export const CampView: React.FC = () => {
   const campRestAll = useGameStore((s) => s.campRestAll);
@@ -126,7 +128,9 @@ export const MerchantView: React.FC = () => {
                       <div className="font-bold text-sm text-[#f6ebd4]">
                         {offer.unit.name} · Lv.{offer.unit.level}
                       </div>
-                      <div className="text-[#fbbf24]">{cls.name}</div>
+                      <div className="text-[#fbbf24]">
+                        [{cls.tier}阶] {cls.name}
+                      </div>
                       <div className="text-[#a8997e]">统御 {cls.leadershipCost}</div>
                       <p className="text-[#bfb097] line-clamp-2">{cls.description}</p>
                     </div>
@@ -145,16 +149,19 @@ export const MerchantView: React.FC = () => {
             if (offer.kind === 'relic' && offer.relicId) {
               const relic = relicRegistry.get(offer.relicId);
               if (!relic) return null;
+              const style = RELIC_RARITY_STYLES[relic.rarity];
               return (
                 <div
                   key={offer.id}
-                  className="panel-stone rounded-lg p-4 flex flex-col justify-between gap-3"
+                  className={`panel-stone rounded-lg p-4 flex flex-col justify-between gap-3 border ${style.borderClass}`}
                 >
                   <div>
-                    <div className="text-[10px] uppercase tracking-wider text-[#c084fc] font-display">
-                      RELIC · {relic.rarity}
+                    <div className={`text-[10px] uppercase tracking-wider font-display font-bold ${style.textClass}`}>
+                      {style.label}
                     </div>
-                    <div className="font-bold text-base text-[#f7e2aa] mt-1">{relic.name}</div>
+                    <div className={`font-bold text-base mt-1 ${style.textClass}`}>
+                      {relic.name}
+                    </div>
                     <p className="text-xs text-[#c8baa0] mt-1.5 leading-relaxed">
                       {relic.description}
                     </p>
@@ -235,17 +242,18 @@ export const ShrineView: React.FC = () => {
           {shrineRelicChoices.map((rId) => {
             const r = relicRegistry.get(rId);
             if (!r) return null;
+            const style = RELIC_RARITY_STYLES[r.rarity];
             return (
               <button
                 key={rId}
                 onClick={() => chooseShrineRelic(rId)}
-                className="panel-stone hover:border-[#c084fc] p-4 rounded-lg transition cursor-pointer flex flex-col justify-between"
+                className={`panel-stone p-4 rounded-lg border transition cursor-pointer flex flex-col justify-between ${style.borderClass}`}
               >
                 <div>
-                  <div className="text-[10px] uppercase text-[#c084fc] font-display">
-                    赐予遗物
+                  <div className={`text-[10px] uppercase font-display font-bold ${style.textClass}`}>
+                    {style.label}
                   </div>
-                  <div className="font-bold text-base text-[#f6ebd4] mt-1">{r.name}</div>
+                  <div className={`font-bold text-base mt-1 ${style.textClass}`}>{r.name}</div>
                   <p className="text-xs text-[#bfb097] mt-1.5 leading-relaxed">
                     {r.description}
                   </p>
@@ -268,6 +276,7 @@ export const ShrineView: React.FC = () => {
 };
 
 export const VictoryRewardView: React.FC = () => {
+  const act = useGameStore((s) => s.act);
   const reward = useGameStore((s) => s.victoryReward);
   const claimRecruitReward = useGameStore((s) => s.claimRecruitReward);
   const claimRelicReward = useGameStore((s) => s.claimRelicReward);
@@ -289,7 +298,7 @@ export const VictoryRewardView: React.FC = () => {
           </h2>
           <div className="mt-3 inline-flex items-center gap-4 px-5 py-1.5 rounded-full bg-black/45 border border-[#b99b63]/40 text-sm">
             <span className="text-[#fbbf24] font-bold">+{reward.gold} 金币已入库</span>
-            <span className="text-[#7dd3fc]">参战成员已获得实战经验</span>
+            <span className="text-[#7dd3fc]">全军获得 +{reward.xpPerUnit} 战役胜利经验</span>
           </div>
         </div>
 
@@ -317,7 +326,9 @@ export const VictoryRewardView: React.FC = () => {
                       <div className="font-bold text-sm text-[#f6ebd4]">
                         {u.name} · Lv.{u.level}
                       </div>
-                      <div className="text-[#fbbf24]">{cls.name}</div>
+                      <div className="text-[#fbbf24]">
+                        [{cls.tier}阶] {cls.name}
+                      </div>
                       <div className="text-[#a8997e]">统御 {cls.leadershipCost}</div>
                       <p className="text-[#bfb097] line-clamp-2">{cls.description}</p>
                     </div>
@@ -335,24 +346,28 @@ export const VictoryRewardView: React.FC = () => {
           </div>
         </div>
 
-        {/* Elite / Boss Relic Choice */}
+        {/* Relic Choice */}
         {reward.relicChoices.length > 0 && (
           <div className="mb-6">
-            <div className="text-xs uppercase tracking-widest text-[#c084fc] font-display mb-2.5">
-              精锐 / 首领遗物奖励（三选一） {reward.claimedRelic && '· 已领取'}
+            <div className="text-xs uppercase tracking-widest text-[#d4af37] font-display mb-2.5">
+              战利品遗物奖励（三选一） {reward.claimedRelic && '· 已领取'}
             </div>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
               {reward.relicChoices.map((rId) => {
                 const r = relicRegistry.get(rId);
                 if (!r) return null;
+                const style = RELIC_RARITY_STYLES[r.rarity];
                 return (
                   <button
                     key={rId}
                     disabled={reward.claimedRelic}
                     onClick={() => claimRelicReward(rId)}
-                    className="panel-stone hover:border-[#c084fc] disabled:opacity-50 p-3.5 rounded-lg text-left transition cursor-pointer"
+                    className={`panel-stone disabled:opacity-50 p-3.5 rounded-lg border text-left transition cursor-pointer ${style.borderClass}`}
                   >
-                    <div className="font-bold text-sm text-[#f7e2aa]">{r.name}</div>
+                    <div className={`text-[10px] font-display font-bold ${style.textClass}`}>
+                      {style.label}
+                    </div>
+                    <div className={`font-bold text-sm mt-0.5 ${style.textClass}`}>{r.name}</div>
                     <p className="text-xs text-[#bfb097] mt-1">{r.description}</p>
                   </button>
                 );
@@ -373,7 +388,13 @@ export const VictoryRewardView: React.FC = () => {
             onClick={proceedAfterVictoryReward}
             className="btn-gold px-7 py-2.5 rounded text-sm font-bold flex items-center gap-2 cursor-pointer"
           >
-            <span>{reward.isActBoss ? '进军下一幕远征' : '返回战役路线图'}</span>
+            <span>
+              {reward.isActBoss
+                ? act >= TOTAL_CAMPAIGN_ACTS
+                  ? '迎向终末凯旋'
+                  : '进军下一幕远征'
+                : '返回战役路线图'}
+            </span>
             <ArrowRight className="w-4 h-4" />
           </button>
         </div>
@@ -403,7 +424,7 @@ export const EndScreenView: React.FC<{ victory: boolean }> = ({ victory }) => {
         </h2>
         <p className="text-sm text-[#c4b49a] mt-3 mb-7 leading-relaxed">
           {victory
-            ? '你率领铁誓军团踏破三幕血月防线，以钢铁阵型与精妙连携谱写了不朽史诗！'
+            ? '你率领铁誓军团踏破四幕血月防线，以钢铁阵型与精妙连携谱写了不朽史诗！'
             : '所有远征小队皆已覆没于荒原。整理战法、重组 3×3 战阵，再次吹响铁誓号角吧。'}
         </p>
         <div className="flex gap-3 justify-center">

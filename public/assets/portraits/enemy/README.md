@@ -134,6 +134,19 @@
   - 敌方黑曜重骑兵待机立绘：`black_lancer_idle.png`
   - 敌方黑曜重骑兵攻击差分立绘：`black_lancer_attack.png`
 
+### 7. 敌方使用三阶终极通用职业时的独立立绘（11 个，炼狱血月高难或自定义关卡使用）
+- **敌方黎明不朽圣骑**（`dawn_paladin`）：`dawn_paladin_idle.png` / `dawn_paladin_attack.png`
+- **敌方铁壁巨像统帅**（`siege_colossus`）：`siege_colossus_idle.png` / `siege_colossus_attack.png`
+- **敌方御林龙戟统领**（`imperial_dragoon`）：`imperial_dragoon_idle.png` / `imperial_dragoon_attack.png`
+- **敌方修罗无双剑尊**（`asura_blademaster`）：`asura_blademaster_idle.png` / `asura_blademaster_attack.png`
+- **敌方攻城重弩圣手**（`ballista_warden`）：`ballista_warden_idle.png` / `ballista_warden_attack.png`
+- **敌方蚀月神箭统帅**（`eclipse_deadeye`）：`eclipse_deadeye_idle.png` / `eclipse_deadeye_attack.png`
+- **敌方焚天大炎术师**（`solar_archmage`）：`solar_archmage_idle.png` / `solar_archmage_attack.png`
+- **敌方深渊灾厄尊主**（`void_sovereign`）：`void_sovereign_idle.png` / `void_sovereign_attack.png`
+- **敌方大圣堂炽天大主教**（`seraph_archbishop`）：`seraph_archbishop_idle.png` / `seraph_archbishop_attack.png`
+- **敌方铁誓大审判长**（`grand_inquisitor`）：`grand_inquisitor_idle.png` / `grand_inquisitor_attack.png`
+- **敌方黑曜苍穹铁骑皇**（`abyss_cataphract`）：`abyss_cataphract_idle.png` / `abyss_cataphract_attack.png`
+
 ---
 
 ## 四、新增自定义敌方职业时的立绘命名

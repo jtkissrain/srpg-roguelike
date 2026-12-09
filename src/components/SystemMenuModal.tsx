@@ -9,6 +9,8 @@ import {
   RotateCcw,
   Settings,
   Trash2,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import type { DifficultyLevel } from '../engine/types';
@@ -18,12 +20,16 @@ import { useGameStore } from '../store/gameStore';
 export const SystemMenuModal: React.FC = () => {
   const screen = useGameStore((s) => s.screen);
   const difficulty = useGameStore((s) => s.difficulty);
+  const bgmVolume = useGameStore((s) => s.bgmVolume);
+  const sfxVolume = useGameStore((s) => s.sfxVolume);
+  const audioMuted = useGameStore((s) => s.audioMuted);
   const tacticalMap = useGameStore((s) => s.tacticalMap);
   const runSeed = useGameStore((s) => s.runSeed);
   const act = useGameStore((s) => s.act);
   const gold = useGameStore((s) => s.gold);
 
   const setDifficulty = useGameStore((s) => s.setDifficulty);
+  const setAudioConfig = useGameStore((s) => s.setAudioConfig);
   const setShowSystemMenu = useGameStore((s) => s.setShowSystemMenu);
   const setShowCodex = useGameStore((s) => s.setShowCodex);
   const setShowStageEditor = useGameStore((s) => s.setShowStageEditor);
@@ -74,7 +80,7 @@ export const SystemMenuModal: React.FC = () => {
             <div className="flex items-center justify-between gap-1.5 pt-1.5 border-t border-white/10">
               <span className="text-[11px] text-[#a8997e]">当前难度：</span>
               <div className="flex gap-1">
-                {(['casual', 'standard', 'hardcore'] as DifficultyLevel[]).map((lvl) => (
+                {(['standard', 'hardcore', 'nightmare'] as DifficultyLevel[]).map((lvl) => (
                   <button
                     key={lvl}
                     onClick={() => setDifficulty(lvl)}
@@ -87,6 +93,49 @@ export const SystemMenuModal: React.FC = () => {
                     {DIFFICULTY_CONFIGS[lvl].name}
                   </button>
                 ))}
+              </div>
+            </div>
+            {/* Audio Controls */}
+            <div className="pt-2 border-t border-white/10 space-y-1.5">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] text-[#a8997e] flex items-center gap-1">
+                  {audioMuted ? (
+                    <VolumeX className="w-3.5 h-3.5 text-[#f87171]" />
+                  ) : (
+                    <Volume2 className="w-3.5 h-3.5 text-[#d4af37]" />
+                  )}
+                  音频设置
+                </span>
+                <button
+                  onClick={() => setAudioConfig({ audioMuted: !audioMuted })}
+                  className="text-[10px] px-2 py-0.5 rounded bg-black/50 border border-white/15 text-[#e5dcc8] cursor-pointer"
+                >
+                  {audioMuted ? '取消静音' : '全部静音'}
+                </button>
+              </div>
+              <div className="flex items-center gap-2 text-[10px]">
+                <span className="w-12 text-[#a8997e]">背景音乐</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  value={Math.round(bgmVolume * 100)}
+                  onChange={(e) => setAudioConfig({ bgmVolume: Number(e.target.value) / 100 })}
+                  className="flex-1 accent-[#d4af37]"
+                />
+                <span className="w-7 text-right">{Math.round(bgmVolume * 100)}%</span>
+              </div>
+              <div className="flex items-center gap-2 text-[10px]">
+                <span className="w-12 text-[#a8997e]">战斗音效</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  value={Math.round(sfxVolume * 100)}
+                  onChange={(e) => setAudioConfig({ sfxVolume: Number(e.target.value) / 100 })}
+                  className="flex-1 accent-[#d4af37]"
+                />
+                <span className="w-7 text-right">{Math.round(sfxVolume * 100)}%</span>
               </div>
             </div>
           </div>
@@ -153,7 +202,7 @@ export const SystemMenuModal: React.FC = () => {
               className="btn-iron w-full py-2.5 rounded text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer"
             >
               <MapIcon className="w-4 h-4 text-[#d4af37]" />
-              <span>自定义关卡编辑器（按幕/层配置）</span>
+              <span>永久数据工坊（关卡/角色/职业/技能）</span>
             </button>
 
             <button

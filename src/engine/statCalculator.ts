@@ -173,6 +173,18 @@ export function applyStatusModifiers(base: BaseStats, statuses: readonly CombatS
   return s;
 }
 
+export const TIER_MAX_LEVEL: Record<1 | 2 | 3, number> = {
+  1: 5,
+  2: 8,
+  3: 12,
+};
+
+export function getClassMaxLevel(classId: string): number {
+  const cls = classRegistry.get(classId);
+  if (!cls) return 10;
+  return TIER_MAX_LEVEL[cls.tier] ?? 10;
+}
+
 export function xpNeededForLevel(level: number): number {
-  return 100 + (level - 1) * 60;
+  return 35 + (level - 1) * 20;
 }

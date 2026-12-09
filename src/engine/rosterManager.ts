@@ -1,10 +1,26 @@
 // ============================================================================
-// Pure TypeScript Roster, 3x3 Squad Formation & Promotion Manager
+// Pure TypeScript Roster, 3x3 Squad Formation, Mobility & 3-Tier Promotion Manager
 // ============================================================================
 
-import type { GridCol, GridRow, Squad, UnitGender, UnitInstance } from './types';
+import type {
+  BaseStats,
+  Faction,
+  GridCol,
+  GridRow,
+  Squad,
+  TerrainType,
+  UnitGender,
+  UnitInstance,
+} from './types';
 import { classRegistry, relicRegistry } from './registries';
-import { computeUnitStats, xpNeededForLevel } from './statCalculator';
+import {
+  computeUnitStats,
+  getClassMaxLevel,
+  TIER_MAX_LEVEL,
+  xpNeededForLevel,
+} from './statCalculator';
+
+export const MAX_PLAYER_SQUADS = 12;
 
 export interface CharacterPreset {
   name: string;
@@ -12,31 +28,64 @@ export interface CharacterPreset {
   bio: string;
 }
 
-/**
- * Default recruit name, gender, and background pool.
- * Edit this list to customize procedurally recruited mercenaries!
- */
-export const MEDIEVAL_CHARACTER_PRESETS: CharacterPreset[] = [
-  { name: '罗兰', gender: 'male', bio: '曾服役于铁誓边防军团的老兵，信守盾在人在的骑士信条。' },
-  { name: '戈德里克', gender: 'male', bio: '北方高地铁匠之子，擅长挥舞双手长剑撕裂敌阵。' },
-  { name: '艾琳娜', gender: 'female', bio: '出身灰松林的猎手，能在百步之外精准狙杀敌方施法者。' },
-  { name: '西格蒙德', gender: 'male', bio: '经历过三次围城战的佣兵队长，性格沉稳寡言。' },
-  { name: '玛尔塔', gender: 'female', bio: '黑石修道院的战地行者，总是在战火最烈处奔走施救。' },
-  { name: '巴尔德温', gender: 'male', bio: '没落贵族的次子，怀揣家族骑枪踏上收复故土的征程。' },
-  { name: '阿德里安', gender: 'male', bio: '曾游历诸国剑术学院的决斗士，崇尚迅捷凌厉的剑技。' },
-  { name: '塞琳娜', gender: 'female', bio: '圣堂修女，能以坚定祷词抚平创伤并驱散黑暗诅咒。' },
-  { name: '奥托', gender: 'male', bio: '沉默如铁砧的重甲盾卫，从未在冲锋面前后退半步。' },
-  { name: '赫克托耳', gender: 'male', bio: '效忠于契约与金币的自由佣兵，但从不背弃并肩的战友。' },
-  { name: '薇薇安', gender: 'female', bio: '被学院驱逐的火焰秘术师，痴迷于锻造灰烬与烈焰。' },
-  { name: '卡斯帕', gender: 'male', bio: '在边境荒原摸爬滚打长大的斥候，熟悉一切伏击地形。' },
-  { name: '特里斯坦', gender: 'male', bio: '誓言向血月教派复仇的流浪骑士，枪法狠辣。' },
-  { name: '伊索尔德', gender: 'female', bio: '擅长咒文与药草的神秘女学者，洞悉敌军弱点。' },
-  { name: '雷纳德', gender: 'male', bio: '久经沙场的长戟兵，专门克制冲锋的重骑兵团。' },
-  { name: '阿格尼丝', gender: 'female', bio: '虔诚的审判庭见习官，誓要以净火焚尽不死军团。' },
-  { name: '乌尔里希', gender: 'male', bio: '铁冠城旧部幸存者，身披带有刀痕的旧时代板甲。' },
-  { name: '贝阿特丽丝', gender: 'female', bio: '出身弩手世家的神射手，精于调校绞盘重弩。' },
-  { name: '莫德雷德', gender: 'male', bio: '背负污名的黑甲骑士，只求在血战中洗刷过往。' },
-  { name: '克拉拉', gender: 'female', bio: '年轻却坚毅的游侠斥候，箭矢如黑羽般精准致命。' },
+/** 我方专属中式姓名与背景资料库 */
+export const CHINESE_PLAYER_PRESETS: CharacterPreset[] = [
+  { name: '沈惊鸿', gender: 'female', bio: '出身江南剑门，身法如惊鸿掠影，誓以长剑斩破长夜。' },
+  { name: '谢长风', gender: 'male', bio: '北疆边关旧部校尉，熟谙盾阵与长戟布防。' },
+  { name: '陆昭宁', gender: 'female', bio: '将门之后，临危不乱，擅以精准箭术压制敌方后阵。' },
+  { name: '顾明渊', gender: 'male', bio: '博通兵法与秘术的落魄书生，投笔从戎以火法焚敌。' },
+  { name: '白玉京', gender: 'male', bio: '孤高剑客，剑锋所指无坚不摧，曾独守残桥三日。' },
+  { name: '燕无双', gender: 'female', bio: '铁骑世家传人，纵马冲阵时气势如雷霆万钧。' },
+  { name: '江晚晴', gender: 'female', bio: '医家传人兼修圣光祷言，总在血战最烈处救死扶伤。' },
+  { name: '霍去病', gender: 'male', bio: '少年骁骑，善千里奔袭直捣敌军中军大帐。' },
+  { name: '楚云歌', gender: 'female', bio: '幽谷游侠，黑羽长弓百步穿杨，从无虚发。' },
+  { name: '萧寒衣', gender: 'male', bio: '身披玄铁重甲的沉默卫士，以血肉之躯筑起不破城墙。' },
+  { name: '秦明月', gender: 'female', bio: '冷峻果决的审判圣女，专以圣焰净化不死军团。' },
+  { name: '温如玉', gender: 'male', bio: '温润如玉的军中司祭，危难之际总能稳住军心。' },
+  { name: '傅青书', gender: 'male', bio: '精研咒印与古籍的秘术师，擅长以诅咒瓦解强敌。' },
+  { name: '程灵素', gender: 'female', bio: '通晓百草与圣愈秘法的医女，令小队续航倍增。' },
+  { name: '凌霜华', gender: 'female', bio: '雪原弓弩名手，绞盘重弩可洞穿最厚重的铁甲。' },
+  { name: '韩牧野', gender: 'male', bio: '老练的雇佣军统领，手持重戟专破敌方骑兵冲锋。' },
+  { name: '唐婉清', gender: 'female', bio: '出身机巧世家，善用连弩与伏击战术击溃敌军。' },
+  { name: '柳如烟', gender: 'female', bio: '掌控余烬之火的流浪炎术士，烈焰之下重甲尽熔。' },
+  { name: '赵子龙', gender: 'male', bio: '银甲白马的常胜枪将，七进七出护卫全军周全。' },
+  { name: '司徒烈', gender: 'male', bio: '力大无穷的破城猛士，挥舞战锤粉碎一切盾墙。' },
+  { name: '上官仪', gender: 'female', bio: '礼法世家出身的骑士团参谋，严谨而重信义。' },
+  { name: '周伯通', gender: 'male', bio: '性情洒脱的江湖老剑客，反击剑法出神入化。' },
+  { name: '南宫婉', gender: 'female', bio: '圣堂高阶修女，祷词如晨光驱散血月阴霾。' },
+  { name: '段誉之', gender: 'male', bio: '身手矫健的轻步兵，总能险之又险避开致命斩击。' },
+  { name: '孟青阳', gender: 'male', bio: '黑石关守城老兵，盾牌上的每道划痕都是勋章。' },
+  { name: '苏清澜', gender: 'female', bio: '寒江渡口走出的女枪骑，枪出如龙破阵无双。' },
+  { name: '魏无忌', gender: 'male', bio: '礼贤下士的游侠领袖，麾下战团号令如一。' },
+  { name: '姜子牙', gender: 'male', bio: '白发谋士，精通元素奥秘与阵法调度。' },
+];
+
+/** 敌方专属西幻世界观译名资料库 */
+export const WESTERN_ENEMY_PRESETS: CharacterPreset[] = [
+  { name: '巴尔萨泽', gender: 'male', bio: '血月军团的冷酷督军，以铁血手段统治灰烬边境。' },
+  { name: '戈德里克', gender: 'male', bio: '背弃旧誓的堕落骑士，只效忠于猩红铁冠。' },
+  { name: '瓦莱里安', gender: 'male', bio: '久经沙场的帝国叛军百夫长，甲胄沾满焦灰。' },
+  { name: '莫德雷德', gender: 'male', bio: '背负诅咒的黑甲武士，嗜好在混战中斩杀强者。' },
+  { name: '西格蒙德', gender: 'male', bio: '北方荒原的雇佣斧手头目，为赏金无恶不作。' },
+  { name: '乌尔里希', gender: 'male', bio: '守卫古墓的亡灵重装卫士，不知疲倦与痛楚。' },
+  { name: '维克托', gender: 'male', bio: '沉迷黑死病炼金术的疯狂药剂师。' },
+  { name: '马拉凯', gender: 'male', bio: '血月教派的狂热布道者，以亵渎祈祷鼓动叛军。' },
+  { name: '阿德里安', gender: 'male', bio: '冷血的荒原盗猎弩手，专挑伤员下手。' },
+  { name: '卡斯帕', gender: 'male', bio: '黑鸦劫掠团的斥候骑兵，掠夺商道无数。' },
+  { name: '奥古斯都', gender: 'male', bio: '旧王朝覆灭后沦为死灵领主的铁甲统帅。' },
+  { name: '拉扎勒斯', gender: 'male', bio: '从白骨陵寝苏醒的古老死灵秘术师。' },
+  { name: '海因里希', gender: 'male', bio: '挥舞断首巨斧的猩红处刑官。' },
+  { name: '赛巴斯蒂安', gender: 'male', bio: '精通暗影咒印的堕落学院大法师。' },
+  { name: '伊索尔德', gender: 'female', bio: '操纵幽冥灾厄的血月女巫，令生者胆寒。' },
+  { name: '莉莉丝', gender: 'female', bio: '潜伏于枯骨密林的猩红神射手，箭矢淬有剧毒。' },
+  { name: '卡米拉', gender: 'female', bio: '率领黑曜铁骑的吸血鬼女伯爵。' },
+  { name: '贝阿特丽丝', gender: 'female', bio: '曾是圣堂修女，堕入血月教派成为异端祭司。' },
+  { name: '莫甘娜', gender: 'female', bio: '以诅咒与虚弱折磨敌军的暗黑咒术师。' },
+  { name: '弗拉德', gender: 'male', bio: '以长枪贯敌闻名的残忍重骑领主。' },
+  { name: '罗德里克', gender: 'male', bio: '盘踞断桥关隘的雇佣兵队长。' },
+  { name: '阿撒托斯', gender: 'male', bio: '血月教派的高阶审判异端执行官。' },
+  { name: '克劳迪娅', gender: 'female', bio: '身着漆黑链甲的冷酷女佣兵。' },
+  { name: '奥托冯', gender: 'male', bio: '坚守要塞废墟的铁甲狂战士。' },
 ];
 
 let unitSeq = 1;
@@ -49,16 +98,22 @@ export function createUnitInstance(
     name?: string;
     gender?: UnitGender;
     bio?: string;
+    faction?: Faction;
     row?: GridRow;
     col?: GridCol;
     seedIndex?: number;
+    bonusStats?: Partial<BaseStats>;
   }
 ): UnitInstance {
   const cls = classRegistry.getOrThrow(classId);
   const id = options?.id ?? `unit_${Date.now().toString(36)}_${unitSeq++}`;
+  const faction: Faction = options?.faction ?? (cls.enemyOnly ? 'enemy' : 'player');
+  const pool = faction === 'enemy' ? WESTERN_ENEMY_PRESETS : CHINESE_PLAYER_PRESETS;
   const presetIdx = options?.seedIndex ?? unitSeq;
-  const preset =
-    MEDIEVAL_CHARACTER_PRESETS[Math.abs(presetIdx) % MEDIEVAL_CHARACTER_PRESETS.length];
+  const preset = pool[Math.abs(presetIdx) % pool.length];
+
+  const maxLvl = getClassMaxLevel(classId);
+  const clampedLevel = Math.max(1, Math.min(maxLvl, level));
 
   const temp: UnitInstance = {
     id,
@@ -66,13 +121,15 @@ export function createUnitInstance(
     gender: options?.gender ?? preset.gender,
     bio: options?.bio ?? preset.bio,
     classId,
-    level,
+    level: clampedLevel,
     xp: 0,
     currentHp: cls.baseStats.maxHp,
     maxHp: cls.baseStats.maxHp,
     row: options?.row,
     col: options?.col,
     skillIds: [...cls.defaultSkills],
+    bonusStats: options?.bonusStats ? { ...options.bonusStats } : undefined,
+    promotionHistory: [],
   };
 
   const stats = computeUnitStats(temp);
@@ -106,38 +163,139 @@ export function getEffectiveMaxLeadership(
   return squad.maxLeadership + bonus;
 }
 
+export interface SquadMobilityDetails {
+  moveRange: number;
+  moveBreakdown: string[];
+  attackRange: { min: number; max: number };
+  rangeBreakdown: string[];
+}
+
+/**
+ * 透明成体系的部队机动与射程规则：
+ * 【移动力 Move】：
+ *  1. 基础值 = 队长（Leader）职业的基础移动力（重甲4 / 步兵&弓手5 / 骑兵6 / 3阶铁骑7）
+ *  2. 队长速度加成 = 队长有效 SPD 每满 18 点 +1 格（上限 +2）
+ *  3. 编队协同：全队存活成员均为骑兵时「轻骑疾行 +1」；若超半数为重甲且队长非重甲则「重甲拖累 -1」
+ *  4. 遗物加成：叠加 moveRangeBonus
+ *
+ * 【接战攻击射程 Range】：
+ *  1. 基础值 = 队长职业的基础射程（近战1 / 远程法系1-2 / 3阶远程大法师1-3）
+ *  2. 远程支援协同：若队长为近战（射程1），但队内存活的远程/施法成员 >= 2 人，解锁「远程掩护射程 1-2」
+ *  3. 高地/堡垒地形加成：站在乱石高地(hill)或铁誓堡垒(fort)且队内有远程/施法单位时，最大射程 +1
+ *  4. 遗物加成：叠加 attackRangeBonus
+ */
+export function getSquadMobilityDetails(
+  squad: Squad,
+  unitsById: Record<string, UnitInstance>,
+  relicIds: readonly string[] = [],
+  standingTerrain?: TerrainType
+): SquadMobilityDetails {
+  const activeRelics = squad.faction === 'player' ? relicIds : [];
+  const aliveUnits = squad.unitIds
+    .map((id) => unitsById[id])
+    .filter((u): u is UnitInstance => Boolean(u && u.currentHp > 0));
+
+  const leader =
+    (unitsById[squad.leaderUnitId] && unitsById[squad.leaderUnitId].currentHp > 0
+      ? unitsById[squad.leaderUnitId]
+      : aliveUnits[0]) ?? unitsById[squad.leaderUnitId];
+
+  const leaderCls = leader ? classRegistry.get(leader.classId) : undefined;
+  const moveBreakdown: string[] = [];
+  const rangeBreakdown: string[] = [];
+
+  // ---- Move Range ----
+  let moveRange = leaderCls?.moveRange ?? 4;
+  moveBreakdown.push(`队长(${leaderCls?.name ?? '无'})基础 ${moveRange}`);
+
+  if (leader) {
+    const leaderStats = computeUnitStats(leader, activeRelics);
+    const spdBonus = Math.min(2, Math.floor(leaderStats.spd / 18));
+    if (spdBonus > 0) {
+      moveRange += spdBonus;
+      moveBreakdown.push(`队长速度(${leaderStats.spd}) +${spdBonus}`);
+    }
+  }
+
+  if (aliveUnits.length > 0) {
+    const classes = aliveUnits
+      .map((u) => classRegistry.get(u.classId))
+      .filter((c): c is NonNullable<typeof c> => Boolean(c));
+    const allCavalry = classes.length > 0 && classes.every((c) => c.tags.includes('cavalry'));
+    const armoredCount = classes.filter((c) => c.tags.includes('armored')).length;
+    const leaderIsArmored = Boolean(leaderCls?.tags.includes('armored'));
+
+    if (allCavalry) {
+      moveRange += 1;
+      moveBreakdown.push('全骑兵疾行 +1');
+    } else if (!leaderIsArmored && armoredCount > classes.length / 2) {
+      moveRange = Math.max(3, moveRange - 1);
+      moveBreakdown.push('重甲过半拖累 -1');
+    }
+  }
+
+  let relicMove = 0;
+  let relicRange = 0;
+  for (const rId of activeRelics) {
+    const mod = relicRegistry.get(rId)?.modifiers;
+    relicMove += mod?.moveRangeBonus ?? 0;
+    relicRange += mod?.attackRangeBonus ?? 0;
+  }
+  if (relicMove !== 0) {
+    moveRange += relicMove;
+    moveBreakdown.push(`遗物机动 +${relicMove}`);
+  }
+
+  // ---- Attack Range ----
+  let maxRange = leaderCls?.attackRange.max ?? 1;
+  rangeBreakdown.push(`队长基础射程 1-${maxRange}`);
+
+  const rangedMemberCount = aliveUnits.filter((u) => {
+    const c = classRegistry.get(u.classId);
+    return c && c.attackRange.max >= 2;
+  }).length;
+
+  if (maxRange === 1 && rangedMemberCount >= 2) {
+    maxRange = 2;
+    rangeBreakdown.push(`后排远程协同(${rangedMemberCount}人) → 2格`);
+  }
+
+  if (
+    (standingTerrain === 'hill' || standingTerrain === 'fort') &&
+    (maxRange >= 2 || rangedMemberCount >= 1)
+  ) {
+    maxRange += 1;
+    rangeBreakdown.push(`${standingTerrain === 'fort' ? '堡垒' : '高地'}俯射 +1`);
+  }
+
+  if (relicRange > 0) {
+    maxRange += relicRange;
+    rangeBreakdown.push(`遗物射程 +${relicRange}`);
+  }
+
+  return {
+    moveRange: Math.max(2, Math.min(10, moveRange)),
+    moveBreakdown,
+    attackRange: { min: 1, max: Math.max(1, Math.min(4, maxRange)) },
+    rangeBreakdown,
+  };
+}
+
 export function getSquadMoveRange(
   squad: Squad,
-  unitsById: Record<string, UnitInstance>
+  unitsById: Record<string, UnitInstance>,
+  relicIds: readonly string[] = []
 ): number {
-  const leader = unitsById[squad.leaderUnitId];
-  if (leader) {
-    const cls = classRegistry.get(leader.classId);
-    if (cls) return cls.moveRange;
-  }
-  // Fallback: average move range
-  const ranges = squad.unitIds
-    .map((id) => {
-      const u = unitsById[id];
-      return u ? classRegistry.get(u.classId)?.moveRange ?? 4 : 4;
-    });
-  return ranges.length > 0 ? Math.min(...ranges) : 4;
+  return getSquadMobilityDetails(squad, unitsById, relicIds).moveRange;
 }
 
 export function getSquadAttackRange(
   squad: Squad,
-  unitsById: Record<string, UnitInstance>
+  unitsById: Record<string, UnitInstance>,
+  relicIds: readonly string[] = [],
+  standingTerrain?: TerrainType
 ): { min: number; max: number } {
-  let maxR = 1;
-  for (const uid of squad.unitIds) {
-    const u = unitsById[uid];
-    if (!u || u.currentHp <= 0) continue;
-    const cls = classRegistry.get(u.classId);
-    if (cls && cls.attackRange.max > maxR) {
-      maxR = cls.attackRange.max;
-    }
-  }
-  return { min: 1, max: maxR };
+  return getSquadMobilityDetails(squad, unitsById, relicIds, standingTerrain).attackRange;
 }
 
 export function getSquadHpSummary(
@@ -170,15 +328,34 @@ export function getSquadHpSummary(
   };
 }
 
-export function awardUnitXp(unit: UnitInstance, xpGain: number): { unit: UnitInstance; leveledUp: boolean } {
-  let nextXp = unit.xp + xpGain;
+export function awardUnitXp(
+  unit: UnitInstance,
+  xpGain: number,
+  relicIds: readonly string[] = []
+): { unit: UnitInstance; leveledUp: boolean } {
+  let xpBonusPct = 0;
+  for (const rId of relicIds) {
+    xpBonusPct += relicRegistry.get(rId)?.modifiers.xpBonusPct ?? 0;
+  }
+  const scaledGain = Math.round(xpGain * (1 + xpBonusPct / 100));
+
+  const maxLevel = getClassMaxLevel(unit.classId);
+  if (unit.level >= maxLevel) {
+    return { unit: { ...unit, level: maxLevel, xp: 0 }, leveledUp: false };
+  }
+
+  let nextXp = unit.xp + scaledGain;
   let nextLevel = unit.level;
   let leveledUp = false;
 
-  while (nextXp >= xpNeededForLevel(nextLevel) && nextLevel < 20) {
+  while (nextLevel < maxLevel && nextXp >= xpNeededForLevel(nextLevel)) {
     nextXp -= xpNeededForLevel(nextLevel);
     nextLevel += 1;
     leveledUp = true;
+  }
+
+  if (nextLevel >= maxLevel) {
+    nextXp = 0;
   }
 
   const updated: UnitInstance = {
@@ -197,26 +374,90 @@ export function awardUnitXp(unit: UnitInstance, xpGain: number): { unit: UnitIns
   return { unit: updated, leveledUp };
 }
 
+export function canPromoteUnit(
+  unit: UnitInstance,
+  targetClassId?: string
+): { ok: boolean; reason?: string; requiredLevel: number } {
+  const currentCls = classRegistry.get(unit.classId);
+  if (!currentCls) {
+    return { ok: false, reason: '未知职业', requiredLevel: 99 };
+  }
+  const requiredLevel = TIER_MAX_LEVEL[currentCls.tier];
+  if (currentCls.promotionTargets.length === 0) {
+    return { ok: false, reason: '已达最高阶位或不可转职', requiredLevel };
+  }
+  if (targetClassId && !currentCls.promotionTargets.includes(targetClassId)) {
+    return { ok: false, reason: '不在当前职业的转职分支内', requiredLevel };
+  }
+  if (unit.level < requiredLevel) {
+    return {
+      ok: false,
+      reason: `需先升至 ${currentCls.tier} 阶满级（Lv.${requiredLevel}）方可进阶`,
+      requiredLevel,
+    };
+  }
+  return { ok: true, requiredLevel };
+}
+
+/**
+ * 体系化三阶转职进阶：
+ * 1. 必须达到当前阶位满级（1阶 Lv.5 -> 2阶；2阶 Lv.8 -> 3阶）。
+ * 2. 完整保留进阶前通过升级积累的全部成长属性与 bonusStats，并叠加高阶职业基础优势。
+ * 3. 等级重置为 Lv.1、经验清零，从而在新阶位按更高成长率重新升级成长！
+ */
 export function promoteUnit(
   unit: UnitInstance,
-  targetClassId: string
+  targetClassId: string,
+  ignoreLevelCap = false
 ): UnitInstance {
   const currentCls = classRegistry.getOrThrow(unit.classId);
   if (!currentCls.promotionTargets.includes(targetClassId)) {
     throw new Error(`Cannot promote ${unit.classId} to ${targetClassId}`);
   }
+  const check = canPromoteUnit(unit, targetClassId);
+  if (!ignoreLevelCap && !check.ok) {
+    throw new Error(check.reason ?? 'Promotion requirements not met');
+  }
+
   const targetCls = classRegistry.getOrThrow(targetClassId);
+
+  // Compute total pre-promotion stats (without external relics)
+  const preStats = computeUnitStats(unit, []);
+
+  // Preserve ALL earned growth & bonus stats from previous tier(s) cleanly!
+  // New Lv.1 stat = targetCls.baseStats[k] + nextBonus[k], guaranteed >= preStats[k] + promotion boost.
+  const carryoverKeys: Array<keyof BaseStats> = [
+    'maxHp',
+    'atk',
+    'mag',
+    'def',
+    'res',
+    'spd',
+    'crit',
+    'acc',
+    'eva',
+  ];
+  const nextBonus: Partial<BaseStats> = { ...(unit.bonusStats ?? {}) };
+  for (const k of carryoverKeys) {
+    const earnedAboveOldBase = Math.max(0, preStats[k] - currentCls.baseStats[k]);
+    const minToKeepCurrent = Math.max(0, preStats[k] - targetCls.baseStats[k]);
+    nextBonus[k] = Math.max(earnedAboveOldBase, minToKeepCurrent);
+  }
 
   const promoted: UnitInstance = {
     ...unit,
     classId: targetClassId,
+    level: 1, // 等级清零重置为 1 级，开启新阶成长！
+    xp: 0,
     skillIds: [...targetCls.defaultSkills],
+    bonusStats: nextBonus,
+    promotionHistory: [...(unit.promotionHistory ?? []), unit.classId],
   };
 
-  const newStats = computeUnitStats(promoted);
+  const newStats = computeUnitStats(promoted, []);
   const hpRatio = unit.currentHp / Math.max(1, unit.maxHp);
   promoted.maxHp = newStats.maxHp;
-  promoted.currentHp = Math.max(1, Math.round(newStats.maxHp * Math.max(hpRatio, 0.5)));
+  promoted.currentHp = Math.max(1, Math.round(newStats.maxHp * Math.max(hpRatio, 0.75)));
 
   return promoted;
 }
@@ -246,7 +487,6 @@ export function canPlaceUnitInSquad(
     }
   }
 
-  // Occupied cell check is allowed as swap when moving within same squad
   const occupant = squad.unitIds
     .map((id) => unitsById[id])
     .find((u) => u && u.id !== unit.id && u.row === row && u.col === col);

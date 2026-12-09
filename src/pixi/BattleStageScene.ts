@@ -22,6 +22,7 @@ import {
   getBattleBackgroundTexture,
   getClassPortraitTexture,
 } from './textureLoader';
+import { soundEngine } from '../audio/soundEngine';
 
 interface UnitActor {
   snapshot: CombatUnitSnapshot;
@@ -794,6 +795,15 @@ export class BattleStageScene {
           this.playSkillVfx(actor, targets, ev.vfx);
         }
 
+        // Trigger matching combat SFX
+        const s = ev.vfx.style;
+        if (s === 'arrow_shot' || s === 'arrow_volley') soundEngine.playSfx('arrow');
+        else if (s === 'fire_orb' || s === 'dark_hex') soundEngine.playSfx('spell');
+        else if (s === 'holy_light') soundEngine.playSfx('heal');
+        else if (s === 'shield_guard' || s === 'warcry_aura') soundEngine.playSfx('guard');
+        else if (s === 'heavy_cleave') soundEngine.playSfx('heavy_impact');
+        else soundEngine.playSfx('slash');
+
         const tag = ev.kind === 'passive' ? `被动 ${ev.cost}PP` : `主动 ${ev.cost}AP`;
         this.callbacks.onBannerChange({
           title: `${actor?.snapshot.name ?? ''} · ${ev.skillName}`,
@@ -843,6 +853,7 @@ export class BattleStageScene {
             20
           );
           this.spawnBurstParticles(gx, gy - 80, '#60a5fa', 12, 150);
+          soundEngine.playSfx('guard');
           this.callbacks.onLogLine(
             `🛡 ${guardian.snapshot.name} 触发【${ev.skillName}】为 ${protectedUnit.snapshot.name} 挡下攻击！`
           );
@@ -861,6 +872,7 @@ export class BattleStageScene {
           if (ev.isMiss) {
             this.spawnFloatingText(target.baseX, target.baseY, 'MISS', '#a8a29e', 22);
           } else {
+            soundEngine.playSfx(ev.isCrit ? 'heavy_impact' : ev.isGuarded ? 'guard' : 'slash');
             // Impact Hit-stop (顿帧) + White Flash + Shake!
             this.hitStopRemainingMs = ev.isCrit ? 110 : ev.isGuarded ? 65 : 75;
             target.flashTimer = 140;
@@ -907,6 +919,7 @@ export class BattleStageScene {
           this.refreshActorHud(target);
           this.spawnFloatingText(target.baseX, target.baseY, `+${ev.amount}`, '#34d399', 24);
           this.spawnBurstParticles(target.baseX, target.baseY - 70, '#34d399', 8, 110);
+          soundEngine.playSfx('heal');
           this.callbacks.onLogLine(`  → ${target.snapshot.name} 回复了 ${ev.amount} 点生命`);
         }
         this.waitTimerMs = 170;
@@ -963,6 +976,7 @@ export class BattleStageScene {
         if (victim) {
           victim.dead = true;
           victim.snapshot.alive = false;
+          soundEngine.playSfx('death');
           this.spawnBurstParticles(victim.baseX, victim.baseY - 80, '#7f1d1d', 22, 180);
           this.addTween(360, (t) => {
             victim.sprite.alpha = 1 - t * 0.78;

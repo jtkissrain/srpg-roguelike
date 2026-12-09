@@ -5,13 +5,16 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type {
+  BaseStats,
   BattleResult,
   CampaignActMap,
+  ClassDef,
   CustomStageDef,
   DifficultyLevel,
   GridCol,
   GridRow,
   ShopOffer,
+  SkillDef,
   Squad,
   TacticalMapState,
   UnitGender,
@@ -19,20 +22,22 @@ import type {
   VictoryReward,
 } from '../engine/types';
 import { bootstrapGameData } from '../data/bootstrap';
-import { ALL_CUSTOM_STAGES } from '../data/stages';
 import {
   DIFFICULTY_CONFIGS,
   generateCampaignAct,
   generateShopOffers,
   generateTacticalEncounter,
   generateVictoryReward,
+  TOTAL_CAMPAIGN_ACTS,
 } from '../engine/campaignGenerator';
 import { simulateSquadBattle } from '../engine/combatSimulator';
 import {
   awardUnitXp,
   canPlaceUnitInSquad,
+  canPromoteUnit,
   createUnitInstance,
   getSquadHpSummary,
+  MAX_PLAYER_SQUADS,
   promoteUnit,
 } from '../engine/rosterManager';
 import {
@@ -43,20 +48,116 @@ import {
 } from '../engine/tacticalEngine';
 import {
   classRegistry,
-  customStageRegistry,
   relicRegistry,
   terrainRegistry,
 } from '../engine/registries';
 import { computeUnitStats } from '../engine/statCalculator';
+import { soundEngine } from '../audio/soundEngine';
+import {
+  applyPermanentModsToRegistries,
+  createEmptyPermanentMods,
+  loadPermanentMods,
+  PermanentModsData,
+  savePermanentMods,
+  StarterHeroOverride,
+} from './permanentMods';
 
 bootstrapGameData();
+const initialPermanentMods = loadPermanentMods();
+applyPermanentModsToRegistries(initialPermanentMods);
 
-function syncCustomStagesToRegistry(userStages: readonly CustomStageDef[]): void {
-  customStageRegistry.clear();
-  customStageRegistry.registerMany(ALL_CUSTOM_STAGES);
-  // User stages registered after built-in stages so user overrides with same ID take precedence
-  customStageRegistry.registerMany(userStages);
+export interface DefaultStarterSpec {
+  id: string;
+  name: string;
+  gender: UnitGender;
+  bio: string;
+  classId: string;
+  squadIdx: number; // 0, 1, or -1 (reserve)
+  row?: GridRow;
+  col?: GridCol;
 }
+
+/** Built-in default 8 starting heroes (preserving user's custom Chinese names & genders) */
+export const DEFAULT_STARTER_HEROES: DefaultStarterSpec[] = [
+  {
+    id: 'p_unit_1',
+    name: '石明月',
+    gender: 'female',
+    bio: '铁誓边防军团的盾墙队长，信守盾在人在的誓言。',
+    classId: 'iron_vanguard',
+    squadIdx: 0,
+    row: 1,
+    col: 2,
+  },
+  {
+    id: 'p_unit_2',
+    name: '独孤绝',
+    gender: 'female',
+    bio: '高地铁匠之女，双手大剑令敌方前排胆寒。',
+    classId: 'oath_footman',
+    squadIdx: 0,
+    row: 0,
+    col: 2,
+  },
+  {
+    id: 'p_unit_3',
+    name: '林清秋',
+    gender: 'female',
+    bio: '灰松林出身的神射手，擅长点杀敌方后排施法者。',
+    classId: 'longbowman',
+    squadIdx: 0,
+    row: 2,
+    col: 0,
+  },
+  {
+    id: 'p_unit_4',
+    name: '叶知秋',
+    gender: 'female',
+    bio: '圣堂修女，战火中最可靠的圣光治疗者。',
+    classId: 'acolyte',
+    squadIdx: 0,
+    row: 1,
+    col: 0,
+  },
+  {
+    id: 'p_unit_5',
+    name: '慕容雪',
+    gender: 'female',
+    bio: '没落贵族次女，率领先锋铁骑撕开敌阵缺口。',
+    classId: 'squire_cavalier',
+    squadIdx: 1,
+    row: 1,
+    col: 2,
+  },
+  {
+    id: 'p_unit_6',
+    name: '裴青鸾',
+    gender: 'female',
+    bio: '沉默如铁砧的重装盾卫，专职保护后排法师。',
+    classId: 'iron_vanguard',
+    squadIdx: 1,
+    row: 2,
+    col: 2,
+  },
+  {
+    id: 'p_unit_7',
+    name: '苏曼卿',
+    gender: 'female',
+    bio: '被学院驱逐的炎术学徒，以余烬火球融化重甲。',
+    classId: 'hedge_mage',
+    squadIdx: 1,
+    row: 0,
+    col: 0,
+  },
+  {
+    id: 'p_unit_8',
+    name: '拓跋烈',
+    gender: 'female',
+    bio: '久经战场的自由剑士，随时待命增援前线。',
+    classId: 'oath_footman',
+    squadIdx: -1,
+  },
+];
 
 export type GameScreen =
   | 'title'
@@ -82,8 +183,13 @@ interface GameState {
   gold: number;
   relicIds: string[];
 
-  // User-authored custom stages persisted in localStorage
-  userCustomStages: CustomStageDef[];
+  // Permanent Workshop Mods (independent storage across ALL future runs!)
+  permanentMods: PermanentModsData;
+
+  // Audio Settings
+  bgmVolume: number;
+  sfxVolume: number;
+  audioMuted: boolean;
 
   // Roster & 3x3 Squads
   units: Record<string, UnitInstance>;
@@ -129,9 +235,22 @@ interface GameState {
   setInspectedUnitId: (unitId: string | null) => void;
   clearToast: () => void;
 
-  // User Custom Stage Management
+  // Permanent Workshop Mod Actions (apply immediately & persist across ALL future runs)
   saveUserCustomStage: (stage: CustomStageDef) => void;
   deleteUserCustomStage: (stageId: string) => void;
+  savePermanentClass: (cls: ClassDef) => void;
+  deletePermanentClass: (classId: string) => void;
+  savePermanentSkill: (skill: SkillDef) => void;
+  deletePermanentSkill: (skillId: string) => void;
+  savePermanentStarterHero: (override: StarterHeroOverride, alsoApplyToCurrentRun?: boolean) => void;
+  deletePermanentStarterHero: (unitId: string) => void;
+  updateActiveUnitStats: (unitId: string, bonusStats: Partial<BaseStats>, level?: number, classId?: string) => void;
+  exportPermanentModsJson: () => string;
+  importPermanentModsJson: (raw: string) => boolean;
+  resetAllPermanentMods: () => void;
+
+  // Audio Actions
+  setAudioConfig: (cfg: { bgmVolume?: number; sfxVolume?: number; audioMuted?: boolean }) => void;
 
   // Campaign Node Actions
   enterCampaignNode: (nodeId: string) => void;
@@ -171,99 +290,47 @@ interface GameState {
   importSaveJson: (raw: string) => boolean;
 }
 
-function createInitialRoster(seed: number, difficulty: DifficultyLevel): {
+function createInitialRoster(
+  seed: number,
+  difficulty: DifficultyLevel,
+  mods: PermanentModsData
+): {
   units: Record<string, UnitInstance>;
   squads: Squad[];
 } {
   const leadBonus = DIFFICULTY_CONFIGS[difficulty].leadershipBonus;
-  // Squad 1: Iron Vanguard + Oath Footman + Longbowman + Acolyte (4 units)
-  const u1 = createUnitInstance('iron_vanguard', 1, {
-    id: 'p_unit_1',
-    name: '石明月',
-    gender: 'female',
-    bio: '铁誓边防军团的盾墙队长，信守盾在人在的誓言。',
-    row: 1,
-    col: 2,
-  });
-  const u2 = createUnitInstance('oath_footman', 1, {
-    id: 'p_unit_2',
-    name: '独孤绝',
-    gender: 'female',
-    bio: '高地铁匠之女，双手大剑令敌方前排胆寒。',
-    row: 0,
-    col: 2,
-  });
-  const u3 = createUnitInstance('longbowman', 1, {
-    id: 'p_unit_3',
-    name: '林清秋',
-    gender: 'female',
-    bio: '灰松林出身的神射手，擅长点杀敌方后排施法者。',
-    row: 2,
-    col: 0,
-  });
-  const u4 = createUnitInstance('acolyte', 1, {
-    id: 'p_unit_4',
-    name: '叶知秋',
-    gender: 'female',
-    bio: '圣堂修女，战火中最可靠的圣光治疗者。',
-    row: 1,
-    col: 0,
-  });
+  const units: Record<string, UnitInstance> = {};
+  const sq0Ids: string[] = [];
+  const sq1Ids: string[] = [];
 
-  // Squad 2: Squire Cavalier + Iron Vanguard + Hedge Mage (3 units)
-  const u5 = createUnitInstance('squire_cavalier', 1, {
-    id: 'p_unit_5',
-    name: '慕容雪',
-    gender: 'female',
-    bio: '没落贵族次女，率领先锋铁骑撕开敌阵缺口。',
-    row: 1,
-    col: 2,
+  DEFAULT_STARTER_HEROES.forEach((spec, idx) => {
+    const ov = mods.starterHeroOverrides[spec.id];
+    const resolvedClassId =
+      ov && classRegistry.has(ov.classId) ? ov.classId : spec.classId;
+    const inst = createUnitInstance(resolvedClassId, ov?.level ?? 1, {
+      id: spec.id,
+      name: ov?.name ?? spec.name,
+      gender: ov?.gender ?? spec.gender,
+      bio: ov?.bio ?? spec.bio,
+      faction: 'player',
+      row: spec.row,
+      col: spec.col,
+      seedIndex: (seed + idx) % 28,
+      bonusStats: ov?.bonusStats,
+    });
+    units[inst.id] = inst;
+    if (spec.squadIdx === 0) sq0Ids.push(inst.id);
+    else if (spec.squadIdx === 1) sq1Ids.push(inst.id);
   });
-  const u6 = createUnitInstance('iron_vanguard', 1, {
-    id: 'p_unit_6',
-    name: '裴青鸾',
-    gender: 'female',
-    bio: '沉默如铁砧的重装盾卫，专职保护后排法师。',
-    row: 2,
-    col: 2,
-  });
-  const u7 = createUnitInstance('hedge_mage', 1, {
-    id: 'p_unit_7',
-    name: '苏曼卿',
-    gender: 'female',
-    bio: '被学院驱逐的炎术学徒，以余烬火球融化重甲。',
-    row: 0,
-    col: 0,
-  });
-
-  // 1 Reserve mercenary in Barracks so formation editing is immediately fun
-  const u8 = createUnitInstance('oath_footman', 1, {
-    id: 'p_unit_8',
-    name: '拓跋烈',
-    gender: 'female',
-    bio: '久经战场的自由剑士，随时待命增援前线。',
-    seedIndex: seed % 20,
-  });
-
-  const units: Record<string, UnitInstance> = {
-    [u1.id]: u1,
-    [u2.id]: u2,
-    [u3.id]: u3,
-    [u4.id]: u4,
-    [u5.id]: u5,
-    [u6.id]: u6,
-    [u7.id]: u7,
-    [u8.id]: u8,
-  };
 
   const squads: Squad[] = [
     {
       id: 'psquad_1',
       name: '铁誓第一盾团',
       faction: 'player',
-      leaderUnitId: u1.id,
-      unitIds: [u1.id, u2.id, u3.id, u4.id],
-      maxLeadership: 55 + leadBonus,
+      leaderUnitId: sq0Ids[0] ?? 'p_unit_1',
+      unitIds: sq0Ids,
+      maxLeadership: 60 + leadBonus,
       mapX: 1,
       mapY: 3,
       hasMoved: false,
@@ -275,9 +342,9 @@ function createInitialRoster(seed: number, difficulty: DifficultyLevel): {
       id: 'psquad_2',
       name: '灰烬骑兵先锋',
       faction: 'player',
-      leaderUnitId: u5.id,
-      unitIds: [u5.id, u6.id, u7.id],
-      maxLeadership: 50 + leadBonus,
+      leaderUnitId: sq1Ids[0] ?? 'p_unit_5',
+      unitIds: sq1Ids,
+      maxLeadership: 55 + leadBonus,
       mapX: 2,
       mapY: 5,
       hasMoved: false,
@@ -300,7 +367,10 @@ export const useGameStore = create<GameState>()(
       act: 1,
       gold: 110,
       relicIds: [],
-      userCustomStages: [],
+      permanentMods: initialPermanentMods,
+      bgmVolume: 0.35,
+      sfxVolume: 0.65,
+      audioMuted: false,
       units: {},
       squads: [],
       campaignMap: null,
@@ -329,19 +399,26 @@ export const useGameStore = create<GameState>()(
       startNewRun: (seed, diffArg) => {
         bootstrapGameData();
         const st = get();
-        syncCustomStagesToRegistry(st.userCustomStages);
-        const chosenDiff = diffArg ?? st.difficulty;
+        const mods = loadPermanentMods();
+        applyPermanentModsToRegistries(mods);
+        const chosenDiff: DifficultyLevel =
+          diffArg && DIFFICULTY_CONFIGS[diffArg]
+            ? diffArg
+            : DIFFICULTY_CONFIGS[st.difficulty]
+            ? st.difficulty
+            : 'standard';
         const finalSeed = seed ?? Math.floor(100000 + Math.random() * 899999);
-        const { units, squads } = createInitialRoster(finalSeed, chosenDiff);
+        const { units, squads } = createInitialRoster(finalSeed, chosenDiff, mods);
         const campaignMap = generateCampaignAct(1, finalSeed);
 
         set({
           screen: 'campaign',
           hasActiveRun: true,
           difficulty: chosenDiff,
+          permanentMods: mods,
           runSeed: finalSeed,
           act: 1,
-          gold: chosenDiff === 'casual' ? 160 : 120,
+          gold: 130,
           relicIds: ['ashen_chalice'],
           units,
           squads,
@@ -442,26 +519,231 @@ export const useGameStore = create<GameState>()(
 
       saveUserCustomStage: (stage) => {
         const st = get();
-        const existingIdx = st.userCustomStages.findIndex((s) => s.id === stage.id);
+        const curr = st.permanentMods;
+        const idx = curr.customStages.findIndex((s) => s.id === stage.id);
         const nextStages =
-          existingIdx >= 0
-            ? st.userCustomStages.map((s, idx) => (idx === existingIdx ? stage : s))
-            : [...st.userCustomStages, stage];
-        syncCustomStagesToRegistry(nextStages);
+          idx >= 0
+            ? curr.customStages.map((s, i) => (i === idx ? stage : s))
+            : [...curr.customStages, stage];
+        const nextMods: PermanentModsData = { ...curr, customStages: nextStages };
+        savePermanentMods(nextMods);
+        applyPermanentModsToRegistries(nextMods);
         set({
-          userCustomStages: nextStages,
-          toastMessage: `自定义关卡【${stage.title}】已保存并立即生效！`,
+          permanentMods: nextMods,
+          toastMessage: `永久关卡【${stage.title}】已保存，今后每次游玩自动生效！`,
         });
       },
 
       deleteUserCustomStage: (stageId) => {
         const st = get();
-        const nextStages = st.userCustomStages.filter((s) => s.id !== stageId);
-        syncCustomStagesToRegistry(nextStages);
+        const nextMods: PermanentModsData = {
+          ...st.permanentMods,
+          customStages: st.permanentMods.customStages.filter((s) => s.id !== stageId),
+        };
+        savePermanentMods(nextMods);
+        applyPermanentModsToRegistries(nextMods);
         set({
-          userCustomStages: nextStages,
-          toastMessage: '已删除该自定义关卡。',
+          permanentMods: nextMods,
+          toastMessage: '已删除该永久自定义关卡。',
         });
+      },
+
+      savePermanentClass: (cls) => {
+        const st = get();
+        const curr = st.permanentMods;
+        const idx = curr.customClasses.findIndex((c) => c.id === cls.id);
+        const nextClasses =
+          idx >= 0
+            ? curr.customClasses.map((c, i) => (i === idx ? cls : c))
+            : [...curr.customClasses, cls];
+        const nextMods: PermanentModsData = { ...curr, customClasses: nextClasses };
+        savePermanentMods(nextMods);
+        applyPermanentModsToRegistries(nextMods);
+
+        // Refresh maxHp of any active units using this class
+        const nextUnits = { ...st.units };
+        for (const uid of Object.keys(nextUnits)) {
+          if (nextUnits[uid].classId === cls.id) {
+            const stats = computeUnitStats(nextUnits[uid], st.relicIds);
+            nextUnits[uid] = {
+              ...nextUnits[uid],
+              maxHp: stats.maxHp,
+              currentHp: Math.min(stats.maxHp, nextUnits[uid].currentHp),
+              skillIds: [...cls.defaultSkills],
+            };
+          }
+        }
+        set({
+          permanentMods: nextMods,
+          units: nextUnits,
+          toastMessage: `职业【${cls.name}】已永久保存并生效！`,
+        });
+      },
+
+      deletePermanentClass: (classId) => {
+        const st = get();
+        const nextMods: PermanentModsData = {
+          ...st.permanentMods,
+          customClasses: st.permanentMods.customClasses.filter((c) => c.id !== classId),
+        };
+        savePermanentMods(nextMods);
+        applyPermanentModsToRegistries(nextMods);
+        set({
+          permanentMods: nextMods,
+          toastMessage: '已恢复该职业默认设定。',
+        });
+      },
+
+      savePermanentSkill: (skill) => {
+        const st = get();
+        const curr = st.permanentMods;
+        const idx = curr.customSkills.findIndex((sk) => sk.id === skill.id);
+        const nextSkills =
+          idx >= 0
+            ? curr.customSkills.map((sk, i) => (i === idx ? skill : sk))
+            : [...curr.customSkills, skill];
+        const nextMods: PermanentModsData = { ...curr, customSkills: nextSkills };
+        savePermanentMods(nextMods);
+        applyPermanentModsToRegistries(nextMods);
+        set({
+          permanentMods: nextMods,
+          toastMessage: `技能【${skill.name}】已永久保存并生效！`,
+        });
+      },
+
+      deletePermanentSkill: (skillId) => {
+        const st = get();
+        const nextMods: PermanentModsData = {
+          ...st.permanentMods,
+          customSkills: st.permanentMods.customSkills.filter((sk) => sk.id !== skillId),
+        };
+        savePermanentMods(nextMods);
+        applyPermanentModsToRegistries(nextMods);
+        set({
+          permanentMods: nextMods,
+          toastMessage: '已恢复该技能默认设定。',
+        });
+      },
+
+      savePermanentStarterHero: (override, alsoApplyToCurrentRun = true) => {
+        const st = get();
+        const nextMods: PermanentModsData = {
+          ...st.permanentMods,
+          starterHeroOverrides: {
+            ...st.permanentMods.starterHeroOverrides,
+            [override.unitId]: override,
+          },
+        };
+        savePermanentMods(nextMods);
+
+        const nextUnits = { ...st.units };
+        if (alsoApplyToCurrentRun && nextUnits[override.unitId]) {
+          const existing = nextUnits[override.unitId];
+          const cls = classRegistry.get(override.classId);
+          const updated: UnitInstance = {
+            ...existing,
+            name: override.name,
+            gender: override.gender,
+            bio: override.bio,
+            classId: cls ? override.classId : existing.classId,
+            level: override.level,
+            skillIds: cls ? [...cls.defaultSkills] : existing.skillIds,
+            bonusStats: override.bonusStats ? { ...override.bonusStats } : undefined,
+          };
+          const stats = computeUnitStats(updated, st.relicIds);
+          updated.maxHp = stats.maxHp;
+          updated.currentHp = Math.min(stats.maxHp, Math.max(1, updated.currentHp));
+          nextUnits[override.unitId] = updated;
+        }
+
+        set({
+          permanentMods: nextMods,
+          units: nextUnits,
+          toastMessage: `角色【${override.name}】属性与资料已永久保存，今后每次新开局均生效！`,
+        });
+      },
+
+      deletePermanentStarterHero: (unitId) => {
+        const st = get();
+        const nextOverrides = { ...st.permanentMods.starterHeroOverrides };
+        delete nextOverrides[unitId];
+        const nextMods: PermanentModsData = {
+          ...st.permanentMods,
+          starterHeroOverrides: nextOverrides,
+        };
+        savePermanentMods(nextMods);
+        set({
+          permanentMods: nextMods,
+          toastMessage: '已恢复该角色初始默认属性。',
+        });
+      },
+
+      updateActiveUnitStats: (unitId, bonusStats, level, classId) => {
+        const st = get();
+        const existing = st.units[unitId];
+        if (!existing) return;
+        const nextCls = classId ? classRegistry.get(classId) : undefined;
+        const updated: UnitInstance = {
+          ...existing,
+          classId: nextCls ? nextCls.id : existing.classId,
+          level: level ?? existing.level,
+          skillIds: nextCls ? [...nextCls.defaultSkills] : existing.skillIds,
+          bonusStats: { ...bonusStats },
+        };
+        const stats = computeUnitStats(updated, st.relicIds);
+        updated.maxHp = stats.maxHp;
+        updated.currentHp = stats.maxHp;
+        set({
+          units: { ...st.units, [unitId]: updated },
+          toastMessage: `已更新 ${updated.name} 当前战局属性。`,
+        });
+      },
+
+      exportPermanentModsJson: () => JSON.stringify(get().permanentMods, null, 2),
+
+      importPermanentModsJson: (raw) => {
+        try {
+          const parsed = JSON.parse(raw) as Partial<PermanentModsData>;
+          const mods: PermanentModsData = {
+            version: 1,
+            customStages: Array.isArray(parsed.customStages) ? parsed.customStages : [],
+            customClasses: Array.isArray(parsed.customClasses) ? parsed.customClasses : [],
+            customSkills: Array.isArray(parsed.customSkills) ? parsed.customSkills : [],
+            customRelics: Array.isArray(parsed.customRelics) ? parsed.customRelics : [],
+            starterHeroOverrides:
+              parsed.starterHeroOverrides && typeof parsed.starterHeroOverrides === 'object'
+                ? parsed.starterHeroOverrides
+                : {},
+          };
+          savePermanentMods(mods);
+          applyPermanentModsToRegistries(mods);
+          set({
+            permanentMods: mods,
+            toastMessage: '已导入并永久生效全部自定义工坊数据！',
+          });
+          return true;
+        } catch {
+          return false;
+        }
+      },
+
+      resetAllPermanentMods: () => {
+        const empty = createEmptyPermanentMods();
+        savePermanentMods(empty);
+        applyPermanentModsToRegistries(empty);
+        set({
+          permanentMods: empty,
+          toastMessage: '已清空全部永久自定义修改并恢复游戏默认设定。',
+        });
+      },
+
+      setAudioConfig: (cfg) => {
+        const st = get();
+        const bgmVolume = cfg.bgmVolume ?? st.bgmVolume;
+        const sfxVolume = cfg.sfxVolume ?? st.sfxVolume;
+        const audioMuted = cfg.audioMuted ?? st.audioMuted;
+        soundEngine.configure({ bgmVolume, sfxVolume, muted: audioMuted });
+        set({ bgmVolume, sfxVolume, audioMuted });
       },
 
       enterCampaignNode: (nodeId) => {
@@ -483,18 +765,36 @@ export const useGameStore = create<GameState>()(
           return;
         }
 
+        const getPlayerMaxTier = (): 1 | 2 | 3 => {
+          let maxT: 1 | 2 | 3 = 1;
+          for (const u of Object.values(st.units)) {
+            const t = classRegistry.get(u.classId)?.tier ?? 1;
+            if (t > maxT) maxT = t;
+          }
+          return maxT;
+        };
+
         if (node.type === 'merchant') {
-          const offers = generateShopOffers(st.act, node.seed, st.relicIds);
+          const offers = generateShopOffers(
+            st.act,
+            node.seed,
+            st.relicIds,
+            node.layer,
+            getPlayerMaxTier()
+          );
           set({ screen: 'merchant', activeNodeId: nodeId, shopOffers: offers });
           return;
         }
 
         if (node.type === 'shrine') {
-          const avail = relicRegistry
+          const pool = relicRegistry
             .getAll()
-            .filter((r) => !st.relicIds.includes(r.id))
-            .slice(0, 3)
-            .map((r) => r.id);
+            .filter((r) => !st.relicIds.includes(r.id));
+          // Deterministic shuffle by node seed so shrine offers varied common/rare/legendary relics
+          const shuffled = [...pool].sort(
+            (a, b) => ((a.id.charCodeAt(0) * 31 + node.seed) % 97) - ((b.id.charCodeAt(0) * 31 + node.seed) % 97)
+          );
+          const avail = shuffled.slice(0, 3).map((r) => r.id);
           set({ screen: 'shrine', activeNodeId: nodeId, shrineRelicChoices: avail });
           return;
         }
@@ -509,7 +809,7 @@ export const useGameStore = create<GameState>()(
           }
         }
 
-        syncCustomStagesToRegistry(st.userCustomStages);
+        applyPermanentModsToRegistries(st.permanentMods);
         const deployableSquads = st.squads.filter((sq) => sq.unitIds.length > 0);
         const { map, deployedSquadPositions } = generateTacticalEncounter(
           node,
@@ -646,30 +946,32 @@ export const useGameStore = create<GameState>()(
       // -------------------- Roster & 3x3 Squad Management --------------------
       createNewSquad: () => {
         const st = get();
-        if (st.squads.length >= 4) {
-          set({ toastMessage: '最多同时编组 4 支远征小队。' });
+        if (st.squads.length >= MAX_PLAYER_SQUADS) {
+          set({ toastMessage: `最多同时编组 ${MAX_PLAYER_SQUADS} 支远征小队。` });
           return;
         }
-        const cost = 90;
+        const cost = 65;
         if (st.gold < cost) {
           set({ toastMessage: `组建新小队需要 ${cost} 金币。` });
           return;
         }
         const idx = st.squads.length + 1;
+        const bannerColors = ['#1e3a5f', '#2c4c3b', '#4c2c52', '#5c3d1e', '#3b242c', '#1f3f4a'];
         const newSquad: Squad = {
           id: `psquad_${Date.now().toString(36)}`,
           name: `铁誓第${idx}战团`,
           faction: 'player',
           leaderUnitId: '',
           unitIds: [],
-          maxLeadership: 50,
+          maxLeadership: 55,
           mapX: 1,
           mapY: 2,
           hasMoved: false,
           hasActed: false,
           morale: 100,
-          bannerColor: idx === 3 ? '#4c2c52' : '#5c3d1e',
+          bannerColor: bannerColors[(idx - 1) % bannerColors.length],
         };
+        soundEngine.playSfx('click');
         set({
           gold: st.gold - cost,
           squads: [...st.squads, newSquad],
@@ -767,18 +1069,24 @@ export const useGameStore = create<GameState>()(
         const st = get();
         const unit = st.units[unitId];
         if (!unit) return;
+        const check = canPromoteUnit(unit, targetClassId);
+        if (!check.ok) {
+          set({ toastMessage: check.reason ?? '尚未满足转职条件' });
+          return;
+        }
         const targetCls = classRegistry.get(targetClassId);
         if (!targetCls) return;
-        const cost = targetCls.promoteCost ?? 70;
+        const cost = targetCls.promoteCost ?? (targetCls.tier === 3 ? 140 : 75);
         if (st.gold < cost) {
           set({ toastMessage: `转职为【${targetCls.name}】需要 ${cost} 金币` });
           return;
         }
         const promoted = promoteUnit(unit, targetClassId);
+        soundEngine.playSfx('promote');
         set({
           gold: st.gold - cost,
           units: { ...st.units, [unitId]: promoted },
-          toastMessage: `${unit.name} 已荣耀转职为【${targetCls.name}】！`,
+          toastMessage: `${unit.name} 荣耀进阶为 ${targetCls.tier} 阶【${targetCls.name}】！（原有成长属性完整保留，等级重置为 Lv.1）`,
         });
       },
 
@@ -815,10 +1123,12 @@ export const useGameStore = create<GameState>()(
           st.tacticalMap,
           squad,
           [...st.squads, ...st.tacticalMap.enemySquads],
-          allUnits
+          allUnits,
+          st.relicIds
         );
         if (!reachable.has(`${x},${y}`)) return;
 
+        soundEngine.playSfx('move');
         const nextSquads = st.squads.map((sq) =>
           sq.id === squad.id ? { ...sq, mapX: x, mapY: y, hasMoved: true } : sq
         );
@@ -828,7 +1138,9 @@ export const useGameStore = create<GameState>()(
           x,
           y,
           st.tacticalMap.enemySquads,
-          allUnits
+          allUnits,
+          st.relicIds,
+          st.tacticalMap
         );
 
         // If no enemies are in attack range after moving, mark acted automatically for smooth flow
@@ -913,11 +1225,11 @@ export const useGameStore = create<GameState>()(
         const nextPlayerUnits = { ...st.units };
         const nextEnemyUnits = { ...st.tacticalMap.enemyUnits };
 
-        // Apply post-battle HP & XP
+        // Apply post-battle HP & XP (including XP relics)
         for (const snap of result.finalUnits) {
           if (snap.faction === 'player' && nextPlayerUnits[snap.unitId]) {
             const base = { ...nextPlayerUnits[snap.unitId], currentHp: snap.hp };
-            const { unit: leveled } = awardUnitXp(base, result.xpEarned);
+            const { unit: leveled } = awardUnitXp(base, result.xpEarned, st.relicIds);
             nextPlayerUnits[snap.unitId] = leveled;
           } else if (snap.faction === 'enemy' && nextEnemyUnits[snap.unitId]) {
             nextEnemyUnits[snap.unitId] = {
@@ -966,12 +1278,24 @@ export const useGameStore = create<GameState>()(
             }
           }
 
+          let playerMaxTier: 1 | 2 | 3 = 1;
+          for (const u of Object.values(nextPlayerUnits)) {
+            const t = classRegistry.get(u.classId)?.tier ?? 1;
+            if (t > playerMaxTier) playerMaxTier = t;
+          }
+
           const activeNode = st.campaignMap?.nodes.find((n) => n.id === st.activeNodeId);
           const reward = activeNode
-            ? generateVictoryReward(activeNode, st.relicIds, st.difficulty)
+            ? generateVictoryReward(
+                activeNode,
+                st.relicIds,
+                st.difficulty,
+                playerMaxTier,
+                nextMap.customRewardGold
+              )
             : {
                 gold: 80,
-                xpPerUnit: 50,
+                xpPerUnit: 55,
                 recruitChoices: [],
                 relicChoices: [],
                 claimedRecruit: true,
@@ -979,8 +1303,18 @@ export const useGameStore = create<GameState>()(
                 isActBoss: false,
               };
 
+          // Award tactical map completion XP to all player units so whole army levels smoothly
+          if (reward.xpPerUnit > 0) {
+            for (const uid of Object.keys(nextPlayerUnits)) {
+              const u = nextPlayerUnits[uid];
+              const { unit: leveled } = awardUnitXp(u, reward.xpPerUnit, st.relicIds);
+              nextPlayerUnits[uid] = leveled;
+            }
+          }
+
           reward.gold = Math.round(reward.gold * (1 + goldBonusPct / 100));
 
+          soundEngine.playSfx('victory');
           set({
             units: nextPlayerUnits,
             squads: nextSquads,
@@ -1074,7 +1408,7 @@ export const useGameStore = create<GameState>()(
         const isActBoss = st.victoryReward?.isActBoss ?? false;
 
         if (isActBoss) {
-          if (st.act >= 3) {
+          if (st.act >= TOTAL_CAMPAIGN_ACTS) {
             set({
               screen: 'campaign_victory',
               hasActiveRun: false,
@@ -1161,11 +1495,13 @@ export const useGameStore = create<GameState>()(
       partialize: (state) => ({
         hasActiveRun: state.hasActiveRun,
         difficulty: state.difficulty,
+        bgmVolume: state.bgmVolume,
+        sfxVolume: state.sfxVolume,
+        audioMuted: state.audioMuted,
         runSeed: state.runSeed,
         act: state.act,
         gold: state.gold,
         relicIds: state.relicIds,
-        userCustomStages: state.userCustomStages,
         units: state.units,
         squads: state.squads,
         campaignMap: state.campaignMap,
@@ -1173,8 +1509,19 @@ export const useGameStore = create<GameState>()(
         tacticalMap: state.tacticalMap,
       }),
       onRehydrateStorage: () => (state) => {
-        if (state?.userCustomStages) {
-          syncCustomStagesToRegistry(state.userCustomStages);
+        const mods = loadPermanentMods();
+        applyPermanentModsToRegistries(mods);
+        if (state) {
+          state.permanentMods = mods;
+          // Migrate legacy 'casual' difficulty safely to 'standard'
+          if (!DIFFICULTY_CONFIGS[state.difficulty]) {
+            state.difficulty = 'standard';
+          }
+          soundEngine.configure({
+            bgmVolume: state.bgmVolume ?? 0.35,
+            sfxVolume: state.sfxVolume ?? 0.65,
+            muted: state.audioMuted ?? false,
+          });
         }
       },
     }

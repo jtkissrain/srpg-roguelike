@@ -15,7 +15,8 @@ import { BarracksModal } from './components/BarracksModal';
 import { CodexModal } from './components/CodexModal';
 import { UnitDetailModal } from './components/UnitDetailModal';
 import { SystemMenuModal } from './components/SystemMenuModal';
-import { StageEditorModal } from './components/StageEditorModal';
+import { DataWorkshopModal } from './components/DataWorkshopModal';
+import { soundEngine } from './audio/soundEngine';
 
 export const App: React.FC = () => {
   const screen = useGameStore((s) => s.screen);
@@ -33,8 +34,33 @@ export const App: React.FC = () => {
   const setInspectedUnitId = useGameStore((s) => s.setInspectedUnitId);
   const units = useGameStore((s) => s.units);
   const tacticalMap = useGameStore((s) => s.tacticalMap);
+  const activeBattleResult = useGameStore((s) => s.activeBattleResult);
+  const bgmVolume = useGameStore((s) => s.bgmVolume);
+  const sfxVolume = useGameStore((s) => s.sfxVolume);
+  const audioMuted = useGameStore((s) => s.audioMuted);
   const toastMessage = useGameStore((s) => s.toastMessage);
   const clearToast = useGameStore((s) => s.clearToast);
+
+  // Sync audio volume & automatic contextual BGM switching
+  useEffect(() => {
+    soundEngine.configure({ bgmVolume, sfxVolume, muted: audioMuted });
+  }, [bgmVolume, sfxVolume, audioMuted]);
+
+  useEffect(() => {
+    if (exitedGame) {
+      soundEngine.stopBgm();
+      return;
+    }
+    if (activeBattleResult) {
+      soundEngine.playBgm(tacticalMap?.nodeType === 'boss' ? 'boss' : 'battle');
+    } else if (screen === 'tactical') {
+      soundEngine.playBgm(tacticalMap?.nodeType === 'boss' ? 'boss' : 'tactical');
+    } else if (screen === 'title') {
+      soundEngine.playBgm('title');
+    } else {
+      soundEngine.playBgm('campaign');
+    }
+  }, [screen, activeBattleResult, tacticalMap?.nodeType, exitedGame]);
 
   useEffect(() => {
     if (!toastMessage) return;
@@ -142,7 +168,7 @@ export const App: React.FC = () => {
 
       {showBarracks && <BarracksModal />}
       {showCodex && <CodexModal />}
-      {showStageEditor && <StageEditorModal />}
+      {showStageEditor && <DataWorkshopModal />}
       {showSystemMenu && <SystemMenuModal />}
       {inspectedUnit && (
         <UnitDetailModal

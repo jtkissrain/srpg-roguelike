@@ -5,6 +5,8 @@ import { classRegistry } from '../engine/registries';
 import {
   getEffectiveMaxLeadership,
   getSquadLeadershipUsed,
+  getSquadMobilityDetails,
+  MAX_PLAYER_SQUADS,
 } from '../engine/rosterManager';
 import { getPortraitDataUrlSync } from '../pixi/textureLoader';
 import { useGameStore } from '../store/gameStore';
@@ -45,6 +47,7 @@ export const BarracksModal: React.FC = () => {
 
   const leadershipUsed = getSquadLeadershipUsed(activeSquad, units);
   const leadershipMax = getEffectiveMaxLeadership(activeSquad, relicIds);
+  const mobility = getSquadMobilityDetails(activeSquad, units, relicIds);
 
   const handleCellClick = (row: GridRow, col: GridCol) => {
     const occupantId = activeSquad.unitIds.find((id) => {
@@ -109,7 +112,7 @@ export const BarracksModal: React.FC = () => {
           {/* Left: Squad List */}
           <div className="border-r border-[#b99b63]/25 p-4 overflow-y-auto space-y-2.5 bg-black/20">
             <div className="text-xs uppercase tracking-widest text-[#b39864] font-display mb-1">
-              远征小队 ({squads.length}/4)
+              远征小队 ({squads.length}/{MAX_PLAYER_SQUADS})
             </div>
             {squads.map((sq) => {
               const used = getSquadLeadershipUsed(sq, units);
@@ -148,13 +151,13 @@ export const BarracksModal: React.FC = () => {
               );
             })}
 
-            {!inBattle && squads.length < 4 && (
+            {!inBattle && squads.length < MAX_PLAYER_SQUADS && (
               <button
                 onClick={createNewSquad}
                 className="btn-iron w-full py-2.5 rounded text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5 text-[#d4af37]" />
-                <span>组建新战团 (90 G)</span>
+                <span>组建新战团 (65 G)</span>
               </button>
             )}
           </div>
@@ -171,7 +174,16 @@ export const BarracksModal: React.FC = () => {
                       {leadershipUsed} / {leadershipMax}
                     </span>
                     <span className="mx-2">·</span>
-                    面向敌军方向 →
+                    移动力 <span className="text-[#93c5fd] font-bold">{mobility.moveRange} 格</span>
+                    <span className="mx-2">·</span>
+                    接战射程{' '}
+                    <span className="text-[#fca5a5] font-bold">
+                      {mobility.attackRange.min}-{mobility.attackRange.max} 格
+                    </span>
+                  </div>
+                  <div className="text-[10px] text-[#9b8d75] mt-0.5">
+                    机动来源：{mobility.moveBreakdown.join(' · ')} ｜ 射程来源：
+                    {mobility.rangeBreakdown.join(' · ')}
                   </div>
                 </div>
                 {selectedUnitId && (

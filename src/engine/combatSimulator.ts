@@ -544,7 +544,7 @@ export function simulateSquadBattle(input: SimulateBattleInput): BattleResult {
   ).length;
 
   const xpEarned =
-    35 + defenderCasualties * 25 + (winner === 'player' ? 30 : 10);
+    45 + defenderCasualties * 25 + (winner === 'player' ? 35 : 15);
 
   return {
     seed: input.seed,

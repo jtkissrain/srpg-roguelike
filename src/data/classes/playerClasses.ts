@@ -78,7 +78,7 @@ const RAW_PLAYER_CLASSES: Array<Omit<ClassDef, 'portraitEnemyIdle' | 'portraitEn
     growth: { maxHp: 18, atk: 3.5, mag: 2, def: 5.5, res: 3.5, spd: 1.2 },
     maxSkillSlots: 4,
     defaultSkills: ['iron_bastion_slam', 'shield_bash', 'aegis_bulwark'],
-    promotionTargets: [],
+    promotionTargets: ['dawn_paladin'],
     portraitIdle: makePortraitSpec('tower_templar').idle,
     portraitAttack: makePortraitSpec('tower_templar').attack,
     heraldry: {
@@ -119,7 +119,7 @@ const RAW_PLAYER_CLASSES: Array<Omit<ClassDef, 'portraitEnemyIdle' | 'portraitEn
     growth: { maxHp: 17, atk: 5, mag: 1, def: 4.5, res: 2, spd: 1.5 },
     maxSkillSlots: 4,
     defaultSkills: ['dread_crusher', 'phalanx_cover', 'riposte_counter'],
-    promotionTargets: [],
+    promotionTargets: ['siege_colossus'],
     portraitIdle: makePortraitSpec('dread_juggernaut').idle,
     portraitAttack: makePortraitSpec('dread_juggernaut').attack,
     heraldry: {
@@ -202,7 +202,7 @@ const RAW_PLAYER_CLASSES: Array<Omit<ClassDef, 'portraitEnemyIdle' | 'portraitEn
     growth: { maxHp: 14, atk: 5, mag: 1, def: 3.5, res: 2, spd: 2 },
     maxSkillSlots: 4,
     defaultSkills: ['halberd_sweep', 'oath_slash', 'riposte_counter'],
-    promotionTargets: [],
+    promotionTargets: ['imperial_dragoon'],
     portraitIdle: makePortraitSpec('halberdier').idle,
     portraitAttack: makePortraitSpec('halberdier').attack,
     heraldry: {
@@ -243,7 +243,7 @@ const RAW_PLAYER_CLASSES: Array<Omit<ClassDef, 'portraitEnemyIdle' | 'portraitEn
     growth: { maxHp: 12, atk: 5.5, mag: 1.5, def: 2.4, res: 2, spd: 3.2 },
     maxSkillSlots: 4,
     defaultSkills: ['crimson_flurry', 'oath_slash', 'riposte_counter'],
-    promotionTargets: [],
+    promotionTargets: ['asura_blademaster'],
     portraitIdle: makePortraitSpec('swordmaster').idle,
     portraitAttack: makePortraitSpec('swordmaster').attack,
     heraldry: {
@@ -326,7 +326,7 @@ const RAW_PLAYER_CLASSES: Array<Omit<ClassDef, 'portraitEnemyIdle' | 'portraitEn
     growth: { maxHp: 11, atk: 5.5, mag: 1, def: 2.4, res: 2, spd: 2 },
     maxSkillSlots: 4,
     defaultSkills: ['heavy_arbalest_bolt', 'piercing_arrow', 'pursuit_arrow'],
-    promotionTargets: [],
+    promotionTargets: ['ballista_warden'],
     portraitIdle: makePortraitSpec('arbalestier').idle,
     portraitAttack: makePortraitSpec('arbalestier').attack,
     heraldry: {
@@ -367,7 +367,7 @@ const RAW_PLAYER_CLASSES: Array<Omit<ClassDef, 'portraitEnemyIdle' | 'portraitEn
     growth: { maxHp: 10, atk: 5, mag: 1.5, def: 2, res: 2.2, spd: 3.2 },
     maxSkillSlots: 4,
     defaultSkills: ['rain_of_arrows', 'piercing_arrow', 'pursuit_arrow'],
-    promotionTargets: [],
+    promotionTargets: ['eclipse_deadeye'],
     portraitIdle: makePortraitSpec('ranger_captain').idle,
     portraitAttack: makePortraitSpec('ranger_captain').attack,
     heraldry: {
@@ -450,7 +450,7 @@ const RAW_PLAYER_CLASSES: Array<Omit<ClassDef, 'portraitEnemyIdle' | 'portraitEn
     growth: { maxHp: 9, atk: 1, mag: 6, def: 1.5, res: 4, spd: 2.2 },
     maxSkillSlots: 4,
     defaultSkills: ['cataclysm_pyre', 'ember_bolt', 'arcane_echo'],
-    promotionTargets: [],
+    promotionTargets: ['solar_archmage'],
     portraitIdle: makePortraitSpec('pyromancer').idle,
     portraitAttack: makePortraitSpec('pyromancer').attack,
     heraldry: {
@@ -491,7 +491,7 @@ const RAW_PLAYER_CLASSES: Array<Omit<ClassDef, 'portraitEnemyIdle' | 'portraitEn
     growth: { maxHp: 9.5, atk: 1, mag: 5.4, def: 1.8, res: 4.5, spd: 2.6 },
     maxSkillSlots: 4,
     defaultSkills: ['abyssal_hex', 'inquisitor_omen', 'arcane_echo'],
-    promotionTargets: [],
+    promotionTargets: ['void_sovereign'],
     portraitIdle: makePortraitSpec('hex_weaver').idle,
     portraitAttack: makePortraitSpec('hex_weaver').attack,
     heraldry: {
@@ -574,7 +574,7 @@ const RAW_PLAYER_CLASSES: Array<Omit<ClassDef, 'portraitEnemyIdle' | 'portraitEn
     growth: { maxHp: 11, atk: 1.5, mag: 5, def: 2.2, res: 4.5, spd: 2 },
     maxSkillSlots: 4,
     defaultSkills: ['sanctuary_hymn', 'sacred_mend', 'battlefield_first_aid'],
-    promotionTargets: [],
+    promotionTargets: ['seraph_archbishop'],
     portraitIdle: makePortraitSpec('battle_cleric').idle,
     portraitAttack: makePortraitSpec('battle_cleric').attack,
     heraldry: {
@@ -615,7 +615,7 @@ const RAW_PLAYER_CLASSES: Array<Omit<ClassDef, 'portraitEnemyIdle' | 'portraitEn
     growth: { maxHp: 12, atk: 3, mag: 5, def: 2.8, res: 3.8, spd: 2.2 },
     maxSkillSlots: 4,
     defaultSkills: ['holy_smite', 'sacred_mend', 'inquisitor_omen'],
-    promotionTargets: [],
+    promotionTargets: ['grand_inquisitor'],
     portraitIdle: makePortraitSpec('inquisitor').idle,
     portraitAttack: makePortraitSpec('inquisitor').attack,
     heraldry: {
@@ -698,7 +698,7 @@ const RAW_PLAYER_CLASSES: Array<Omit<ClassDef, 'portraitEnemyIdle' | 'portraitEn
     growth: { maxHp: 15, atk: 5.8, mag: 1.5, def: 3.5, res: 2.2, spd: 2.8 },
     maxSkillSlots: 4,
     defaultSkills: ['black_impale', 'cavalry_lance_charge', 'knights_warcry'],
-    promotionTargets: [],
+    promotionTargets: ['abyss_cataphract'],
     portraitIdle: makePortraitSpec('black_lancer').idle,
     portraitAttack: makePortraitSpec('black_lancer').attack,
     heraldry: {

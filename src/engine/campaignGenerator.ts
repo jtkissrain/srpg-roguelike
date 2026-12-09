@@ -42,54 +42,57 @@ export interface DifficultyConfig {
 }
 
 export const DIFFICULTY_CONFIGS: Record<DifficultyLevel, DifficultyConfig> = {
-  casual: {
-    id: 'casual',
-    name: '休闲远征',
-    englishName: 'Casual',
-    description: '敌军属性 -22%，战后全军额外回复 45% 生命，金币 +25%，初始统御 +10。适合体验剧情与编队配装。',
-    enemyStatMult: 0.78,
-    postBattleHealPct: 45,
-    goldMult: 1.25,
-    leadershipBonus: 10,
-    levelOffset: 0,
-  },
   standard: {
     id: 'standard',
-    name: '标准战棋',
+    name: '标准战棋（初级）',
     englishName: 'Standard',
-    description: '平滑递进的三幕难度曲线，战后自动休整回复 30% 生命，注重 3×3 站位与前排援护策略。',
-    enemyStatMult: 0.94,
-    postBattleHealPct: 30,
+    description: '推荐入门与正常推图。敌军阶级严格随我方转职节奏解锁，战后自动休整回复 35% 生命。',
+    enemyStatMult: 0.88,
+    postBattleHealPct: 35,
     goldMult: 1.0,
     leadershipBonus: 0,
     levelOffset: 0,
   },
   hardcore: {
     id: 'hardcore',
-    name: '硬核铁誓',
+    name: '硬核铁誓（中级）',
     englishName: 'Hardcore',
-    description: '敌军属性 +16%、阶数与等级更高，战后仅自动回复 10% 生命。专为硬核战棋玩家准备。',
-    enemyStatMult: 1.16,
-    postBattleHealPct: 10,
-    goldMult: 1.0,
+    description: '经典战棋挑战。敌军属性 +8%、等级 +1、战后回血 15%，强调前排援护与 3×3 阵型克制。',
+    enemyStatMult: 1.08,
+    postBattleHealPct: 15,
+    goldMult: 1.05,
     leadershipBonus: 0,
     levelOffset: 1,
   },
+  nightmare: {
+    id: 'nightmare',
+    name: '炼狱血月（高级）',
+    englishName: 'Eclipse Nightmare',
+    description: '最高难度！敌军属性 +28%、等级 +2、额外增援编队与后期三阶强敌，战后无自动回血（金币 +15%）。',
+    enemyStatMult: 1.28,
+    postBattleHealPct: 0,
+    goldMult: 1.15,
+    leadershipBonus: 0,
+    levelOffset: 2,
+  },
 };
+
+export const TOTAL_CAMPAIGN_ACTS = 4;
 
 const ACT_NAMES: Record<number, string> = {
   1: '第一幕 · 灰烬边境',
   2: '第二幕 · 枯骨荒原',
-  3: '第三幕 · 血月圣城',
+  3: '第三幕 · 铁誓古堡',
+  4: '第四幕 · 血月圣城',
 };
 
 const NODE_TITLES: Record<CampaignNodeType, string[]> = {
-  skirmish: ['前哨伏击战', '残垣遭遇战', '古道截击', '焦土防线', '黑松林冲突'],
-  elite: ['铁骑精锐营', '诅咒骑士团', '猩红督战队', '堡垒守卫军'],
+  skirmish: ['前哨伏击战', '残垣遭遇战', '古道截击', '焦土防线', '黑松林冲突', '石桥阻击战', '山隘巡逻队'],
+  elite: ['铁骑精锐营', '诅咒骑士团', '猩红督战队', '堡垒守卫军', '黑曜斩首营'],
   camp: ['荒野篝火营地', '废弃哨塔休整', '圣骑士补给站'],
   merchant: ['行商黑市马车', '佣兵酒馆商会', '铁匠行会营帐'],
   shrine: ['古老铁誓祭坛', '无名英灵圣龛', '日蚀祷告碑'],
-  boss: ['灰烬督军要塞', '白骨大领主陵寝', '猩红审判庭圣殿'],
+  boss: ['灰烬关隘要塞', '白骨大领主陵寝', '铁誓古堡执政庭', '血月大教堂终末审判'],
 };
 
 export function generateCampaignAct(act: number, baseSeed: number): CampaignActMap {
@@ -238,8 +241,8 @@ function applyDifficultyScalingToEnemyUnit(
   act: number
 ): UnitInstance {
   const cfg = DIFFICULTY_CONFIGS[difficulty];
-  // Slight extra gentleness in Act 1 Standard so normal progression feels rewarding
-  const actFactor = act === 1 && difficulty === 'standard' ? 0.92 : 1.0;
+  // Smooth 4-Act buffer: Act 1 gentle -> Act 4 full strength
+  const actFactor = act === 1 ? 0.92 : act === 2 ? 0.96 : act === 3 ? 1.0 : 1.04;
   const mult = cfg.enemyStatMult * actFactor;
 
   if (Math.abs(mult - 1) < 0.01) return unit;
@@ -293,12 +296,14 @@ function buildEncounterFromCustomStage(
   const enemySquads: Squad[] = [];
   let bossSquadId: string | undefined;
 
+  const cfg = DIFFICULTY_CONFIGS[difficulty];
   stage.enemies.forEach((spec, idx) => {
     const unitIds: string[] = [];
     spec.units.forEach((uSpec, uIdx) => {
-      const raw = createUnitInstance(uSpec.classId, uSpec.level, {
+      const raw = createUnitInstance(uSpec.classId, Math.max(1, uSpec.level + cfg.levelOffset), {
         id: `enemy_${stage.id}_${idx}_${uIdx}`,
         name: uSpec.name,
+        faction: 'enemy',
         row: uSpec.row,
         col: uSpec.col,
         seedIndex: idx * 7 + uIdx + 3,
@@ -328,12 +333,29 @@ function buildEncounterFromCustomStage(
   });
 
   const deployedSquadPositions: Record<string, { x: number; y: number }> = {};
+  const usedPlayerTiles = new Set<string>();
   playerSquads.forEach((sq, idx) => {
-    const sp = stage.playerSpawns[idx] ?? { x: 1, y: Math.min(stage.height - 2, 2 + idx * 2) };
-    deployedSquadPositions[sq.id] = {
-      x: Math.min(stage.width - 1, Math.max(0, sp.x)),
-      y: Math.min(stage.height - 1, Math.max(0, sp.y)),
-    };
+    const sp = stage.playerSpawns[idx];
+    if (sp && !usedPlayerTiles.has(`${sp.x},${sp.y}`)) {
+      const px = Math.min(stage.width - 1, Math.max(0, sp.x));
+      const py = Math.min(stage.height - 1, Math.max(0, sp.y));
+      usedPlayerTiles.add(`${px},${py}`);
+      deployedSquadPositions[sq.id] = { x: px, y: py };
+      return;
+    }
+    // Dynamically find free left-side spawn tiles for up to 12 player squads
+    for (let cx = 0; cx < Math.min(4, stage.width); cx++) {
+      for (let cy = 0; cy < stage.height; cy++) {
+        const key = `${cx},${cy}`;
+        const t = tiles[cy][cx].terrain;
+        if (!usedPlayerTiles.has(key) && t !== 'water' && t !== 'mountain') {
+          usedPlayerTiles.add(key);
+          deployedSquadPositions[sq.id] = { x: cx, y: cy };
+          return;
+        }
+      }
+    }
+    deployedSquadPositions[sq.id] = { x: 0, y: idx % stage.height };
   });
 
   return {
@@ -357,6 +379,7 @@ function buildEncounterFromCustomStage(
         `战局开始：${stage.title}（自定义剧本关卡 · ${DIFFICULTY_CONFIGS[difficulty].name}）`,
       ],
       isCustomStage: true,
+      customRewardGold: stage.rewardGold,
     },
     deployedSquadPositions,
   };
@@ -403,52 +426,85 @@ export function generateTacticalEncounter(
     tiles.push(row);
   }
 
-  // Carve east-west road
+  // Procedural Map Archetype (4 distinct medieval battlefield layouts!)
+  const archetype = rng.pick(['river_bridges', 'highland_pass', 'twin_forts', 'dark_woods'] as const);
   let roadY = rng.int(2, height - 3);
   for (let x = 0; x < width; x++) {
     tiles[roadY][x].terrain = 'road';
-    if (x > 1 && x < width - 2 && rng.chance(32)) {
+    if (x > 1 && x < width - 2 && rng.chance(30)) {
       roadY = Math.max(1, Math.min(height - 2, roadY + rng.pick([-1, 1])));
       tiles[roadY][x].terrain = 'road';
     }
   }
 
-  // Optional vertical river with 2 bridges
-  if (rng.chance(40)) {
+  if (archetype === 'river_bridges') {
     const riverX = rng.int(4, width - 4);
     const bridge1 = roadY;
     const bridge2 = roadY > height / 2 ? 1 : height - 2;
     for (let y = 0; y < height; y++) {
       tiles[y][riverX].terrain = y === bridge1 || y === bridge2 ? 'bridge' : 'water';
     }
+  } else if (archetype === 'highland_pass') {
+    for (let x = 3; x < width - 3; x++) {
+      tiles[0][x].terrain = 'mountain';
+      tiles[height - 1][x].terrain = 'mountain';
+      if (tiles[1][x].terrain === 'plains') tiles[1][x].terrain = 'hill';
+      if (tiles[height - 2][x].terrain === 'plains') tiles[height - 2][x].terrain = 'hill';
+    }
+  } else if (archetype === 'twin_forts') {
+    tiles[1][Math.floor(width * 0.55)].terrain = 'fort';
+    tiles[height - 2][Math.floor(width * 0.65)].terrain = 'fort';
+    tiles[roadY][Math.floor(width * 0.45)].terrain = 'ruins';
+  } else {
+    // dark_woods
+    for (let y = 1; y < height - 1; y++) {
+      for (let x = 2; x < width - 2; x++) {
+        if (tiles[y][x].terrain === 'plains' && rng.chance(36)) {
+          tiles[y][x].terrain = 'forest';
+        }
+      }
+    }
   }
 
-  // Scatter tactical terrain
+  // Scatter complementary tactical terrain
   for (let y = 0; y < height; y++) {
     for (let x = 2; x < width - 2; x++) {
       if (tiles[y][x].terrain !== 'plains') continue;
       const roll = rng.next();
-      if (roll < 0.2) tiles[y][x].terrain = 'forest';
-      else if (roll < 0.3) tiles[y][x].terrain = 'hill';
-      else if (roll < 0.36) tiles[y][x].terrain = 'ruins';
-      else if (roll < 0.41 && y !== 0 && y !== height - 1) tiles[y][x].terrain = 'mountain';
+      if (roll < 0.16) tiles[y][x].terrain = 'forest';
+      else if (roll < 0.25) tiles[y][x].terrain = 'hill';
+      else if (roll < 0.31) tiles[y][x].terrain = 'ruins';
+      else if (roll < 0.35 && y !== 0 && y !== height - 1) tiles[y][x].terrain = 'mountain';
     }
   }
 
-  const fortX = rng.int(Math.floor(width / 2), width - 3);
-  const fortY = rng.int(1, height - 2);
-  tiles[fortY][fortX].terrain = 'fort';
+  if (archetype !== 'twin_forts') {
+    const fortX = rng.int(Math.floor(width / 2), width - 3);
+    const fortY = rng.int(1, height - 2);
+    tiles[fortY][fortX].terrain = 'fort';
+  }
 
-  // Smooth Tier Ceiling:
-  // Act 1 skirmish & normal elite stay Tier 1 (except Hardcore elite or Boss)
+  // 4-Act Strict Tier Ceiling aligned with Player 3-Tier Promotion Pacing:
+  // - Act 1: Tier 1 (Standard); Hardcore/Nightmare unlock Tier 2 only at Layer 4+ / Boss
+  // - Act 2: Tier 1 early -> Tier 2 mid/late (matching player Tier-2 growth)
+  // - Act 3: Tier 2 (Standard/Hardcore); Tier 3 only on Nightmare Boss
+  // - Act 4 (Final Act): Tier 2-3 climax (matching player Tier-3 apex squads!)
   const maxTier =
-    node.act >= 3
-      ? 2
+    node.act >= 4
+      ? node.type === 'boss' || node.type === 'elite' || node.layer >= 3 || difficulty !== 'standard'
+        ? 3
+        : 2
+      : node.act === 3
+      ? difficulty === 'nightmare' && node.type === 'boss'
+        ? 3
+        : 2
       : node.act === 2
-      ? node.type === 'boss' || node.type === 'elite' || node.layer >= 3
-        ? 2
-        : 1
-      : node.type === 'boss' || (node.type === 'elite' && difficulty === 'hardcore')
+      ? difficulty === 'standard' && node.layer <= 1 && node.type === 'skirmish'
+        ? 1
+        : 2
+      : difficulty === 'standard'
+      ? 1
+      : node.layer >= 4 || node.type === 'boss'
       ? 2
       : 1;
 
@@ -475,14 +531,15 @@ export function generateTacticalEncounter(
     return rng.pick(pools.all.length > 0 ? pools.all : allClasses);
   };
 
-  // Smooth Squad Count Scaling
+  // Smooth 4-Act Squad Count Scaling
+  const nightmareBonusSquad = difficulty === 'nightmare' ? 1 : 0;
   const squadCount =
-    node.type === 'boss'
-      ? node.act === 1
+    (node.type === 'boss'
+      ? node.act <= 2
         ? 3
         : 4
       : node.type === 'elite'
-      ? node.act === 1 && difficulty !== 'hardcore'
+      ? node.act <= 2 && difficulty === 'standard'
         ? 2
         : 3
       : node.act === 1
@@ -491,21 +548,25 @@ export function generateTacticalEncounter(
       ? node.layer >= 3
         ? 3
         : 2
-      : 3;
+      : node.act === 3
+      ? 3
+      : node.layer >= 3
+      ? 4
+      : 3) + nightmareBonusSquad;
 
-  // Smooth Enemy Level Scaling
+  // Smooth 4-Act Enemy Level Scaling
   const baseLevel =
     node.act === 1
       ? node.type === 'boss'
-        ? 2
-        : node.type === 'elite'
         ? 2
         : node.layer >= 3
         ? 2
         : 1
       : node.act === 2
-      ? 2 + Math.floor(node.layer / 3) + (node.type === 'boss' ? 2 : node.type === 'elite' ? 1 : 0)
-      : 4 + Math.floor(node.layer / 2) + (node.type === 'boss' ? 2 : node.type === 'elite' ? 1 : 0);
+      ? 2 + Math.floor(node.layer / 3) + (node.type === 'boss' ? 1 : 0)
+      : node.act === 3
+      ? 3 + Math.floor(node.layer / 2) + (node.type === 'boss' ? 1 : 0)
+      : 5 + Math.floor(node.layer / 2) + (node.type === 'boss' ? 2 : node.type === 'elite' ? 1 : 0);
 
   const enemyLevel = Math.max(1, baseLevel + cfg.levelOffset);
 
@@ -534,13 +595,19 @@ export function generateTacticalEncounter(
     if (isBossSquad) {
       unitCount = Math.min(6, 3 + node.act);
     } else if (node.type === 'elite') {
-      unitCount = Math.min(5, (node.act === 1 ? 3 : 3 + Math.floor(node.act / 2)) + (difficulty === 'hardcore' ? 1 : 0));
+      unitCount = Math.min(
+        6,
+        (node.act === 1 ? 3 : 3 + Math.floor(node.act / 2)) +
+          (difficulty === 'nightmare' ? 2 : difficulty === 'hardcore' ? 1 : 0)
+      );
     } else if (node.act === 1) {
-      unitCount = node.layer === 0 ? 2 : node.layer <= 2 ? (s === 0 ? 3 : 2) : 3;
+      unitCount =
+        (node.layer === 0 ? 2 : node.layer <= 2 ? (s === 0 ? 3 : 2) : 3) +
+        (difficulty === 'nightmare' ? 1 : 0);
     } else if (node.act === 2) {
-      unitCount = node.layer <= 2 ? 3 : 4;
+      unitCount = Math.min(6, (node.layer <= 2 ? 3 : 4) + (difficulty === 'nightmare' ? 1 : 0));
     } else {
-      unitCount = Math.min(5, 4 + (s === 0 ? 1 : 0));
+      unitCount = Math.min(6, 4 + (s === 0 ? 1 : 0) + (difficulty === 'nightmare' ? 1 : 0));
     }
 
     const sqUnits: UnitInstance[] = [];
@@ -561,6 +628,7 @@ export function generateTacticalEncounter(
             const raw = createUnitInstance(cls.id, enemyLevel + (forcedClass ? 1 : 0), {
               id: `eunit_${node.id}_${s}_${sqUnits.length}`,
               name: forcedClass ? cls.name : undefined,
+              faction: 'enemy',
               row,
               col,
               seedIndex: rng.int(0, 99),
@@ -632,22 +700,49 @@ export function generateTacticalEncounter(
     });
   }
 
-  // Deploy player squads on left side
+  // Deploy up to 12 player squads cleanly on left side without overlap
   const deployedSquadPositions: Record<string, { x: number; y: number }> = {};
-  const spawnYs = [
-    Math.max(1, roadY - 2),
+  const preferredCols = [1, 2, 0, 3];
+  const usedSpawn = new Set<string>();
+  const rowOrder = [
     roadY,
-    Math.min(height - 2, roadY + 2),
+    Math.max(0, roadY - 1),
+    Math.min(height - 1, roadY + 1),
+    Math.max(0, roadY - 2),
+    Math.min(height - 1, roadY + 2),
+    0,
+    height - 1,
     1,
     height - 2,
+    2,
+    3,
+    4,
   ];
+  const uniqueRows = Array.from(new Set(rowOrder)).filter((r) => r >= 0 && r < height);
+
   playerSquads.forEach((sq, idx) => {
-    const sx = idx % 2 === 0 ? 1 : 2;
-    const sy = spawnYs[idx % spawnYs.length];
-    if (tiles[sy][sx].terrain === 'water' || tiles[sy][sx].terrain === 'mountain') {
-      tiles[sy][sx].terrain = 'plains';
+    let placed = false;
+    for (const cx of preferredCols) {
+      if (placed) break;
+      for (const cy of uniqueRows) {
+        const key = `${cx},${cy}`;
+        if (usedSpawn.has(key)) continue;
+        if (tiles[cy][cx].terrain === 'water' || tiles[cy][cx].terrain === 'mountain') {
+          if (idx < 4) {
+            tiles[cy][cx].terrain = 'plains';
+          } else {
+            continue;
+          }
+        }
+        usedSpawn.add(key);
+        deployedSquadPositions[sq.id] = { x: cx, y: cy };
+        placed = true;
+        break;
+      }
     }
-    deployedSquadPositions[sq.id] = { x: sx, y: sy };
+    if (!placed) {
+      deployedSquadPositions[sq.id] = { x: 0, y: idx % height };
+    }
   });
 
   return {
@@ -679,42 +774,142 @@ export function generateTacticalEncounter(
   };
 }
 
+function pickWeightedRelicIds(
+  rng: SeededRNG,
+  act: number,
+  nodeType: CampaignNodeType,
+  ownedRelicIds: readonly string[],
+  count = 3
+): string[] {
+  const avail = relicRegistry.getAll().filter((r) => !ownedRelicIds.includes(r.id));
+  if (avail.length === 0) return [];
+
+  const isHigh = nodeType === 'elite' || nodeType === 'boss';
+  const weights: Record<'common' | 'rare' | 'legendary', number> =
+    act >= 4
+      ? isHigh
+        ? { common: 0, rare: 40, legendary: 60 }
+        : { common: 10, rare: 50, legendary: 40 }
+      : act === 3
+      ? isHigh
+        ? { common: 5, rare: 50, legendary: 45 }
+        : { common: 25, rare: 55, legendary: 20 }
+      : act === 2
+      ? isHigh
+        ? { common: 15, rare: 60, legendary: 25 }
+        : { common: 45, rare: 45, legendary: 10 }
+      : isHigh
+      ? { common: 30, rare: 55, legendary: 15 }
+      : { common: 65, rare: 30, legendary: 5 };
+
+  const picked: string[] = [];
+  const pool = [...avail];
+
+  while (picked.length < count && pool.length > 0) {
+    const totalW = pool.reduce((sum, r) => sum + Math.max(1, weights[r.rarity]), 0);
+    let roll = rng.next() * totalW;
+    let chosenIdx = 0;
+    for (let i = 0; i < pool.length; i++) {
+      roll -= Math.max(1, weights[pool[i].rarity]);
+      if (roll <= 0) {
+        chosenIdx = i;
+        break;
+      }
+    }
+    picked.push(pool[chosenIdx].id);
+    pool.splice(chosenIdx, 1);
+  }
+  return picked;
+}
+
 export function generateVictoryReward(
   node: CampaignNode,
   ownedRelicIds: readonly string[],
-  difficulty: DifficultyLevel = 'standard'
+  difficulty: DifficultyLevel = 'standard',
+  playerMaxTier: 1 | 2 | 3 = 1,
+  customRewardGold?: number
 ): VictoryReward {
   const rng = new SeededRNG(node.seed + 4242);
   const cfg = DIFFICULTY_CONFIGS[difficulty];
   const baseGold =
-    node.type === 'boss'
-      ? 190 + node.act * 45
+    customRewardGold ??
+    (node.type === 'boss'
+      ? 185 + node.act * 60
       : node.type === 'elite'
-      ? 120 + node.act * 30
-      : 75 + node.act * 20;
+      ? 120 + node.act * 45
+      : 75 + node.act * 32);
   const gold = Math.round(baseGold * cfg.goldMult);
 
-  const xpPerUnit = node.type === 'boss' ? 100 : node.type === 'elite' ? 75 : 55;
+  const xpPerUnit =
+    (node.type === 'boss' ? 95 : node.type === 'elite' ? 75 : 55) + (node.act - 1) * 12;
 
-  const recruitPool = classRegistry
-    .getAll()
-    .filter((c) => !c.enemyOnly && c.tier <= (node.act >= 2 ? 2 : 1));
-  const pickedClasses = rng.shuffle(recruitPool).slice(0, 3);
-  const recruitChoices = pickedClasses.map((cls, i) =>
-    createUnitInstance(cls.id, Math.max(1, node.act + (node.type === 'elite' ? 1 : 0)), {
+  // Recruit Tier Pacing aligned with 4-Act Player Promotion Timing:
+  // - Tier 2 recruits begin at Act 1 Layer 4+ / Act 1 Boss / Act 2 (or if player already reached Tier 2)
+  // - Tier 3 recruits begin at Act 3 Layer 4+ / Act 3 Boss / Act 4 (or if player already reached Tier 3)
+  const unlockTier3 =
+    playerMaxTier >= 3 ||
+    node.act >= 4 ||
+    (node.act === 3 && (node.layer >= 4 || node.type === 'boss'));
+  const unlockTier2 =
+    unlockTier3 ||
+    playerMaxTier >= 2 ||
+    node.act >= 2 ||
+    (node.act === 1 && (node.layer >= 4 || node.type === 'boss'));
+
+  const playable = classRegistry.getAll().filter((c) => !c.enemyOnly);
+  const t1 = playable.filter((c) => c.tier === 1);
+  const t2 = playable.filter((c) => c.tier === 2);
+  const t3 = playable.filter((c) => c.tier === 3);
+
+  const pickedClasses: ClassDef[] = [];
+  const usedIds = new Set<string>();
+  const pickUnique = (pool: ClassDef[]) => {
+    const avail = pool.filter((c) => !usedIds.has(c.id));
+    if (avail.length === 0) return;
+    const chosen = rng.pick(avail);
+    usedIds.add(chosen.id);
+    pickedClasses.push(chosen);
+  };
+
+  if (unlockTier3) {
+    pickUnique(t3);
+    if (node.act >= 4 || node.type === 'boss') {
+      pickUnique(t3);
+    } else {
+      pickUnique(t2);
+    }
+    pickUnique(t2.length > 0 ? t2 : t3);
+  } else if (unlockTier2) {
+    pickUnique(t2);
+    if (node.act >= 2 || node.type === 'boss') {
+      pickUnique(t2);
+    } else {
+      pickUnique(t1);
+    }
+    pickUnique(node.act >= 3 ? t2 : t1);
+  } else {
+    for (let i = 0; i < 3; i++) pickUnique(t1);
+  }
+
+  const recruitChoices = pickedClasses.map((cls, i) => {
+    const startLvl =
+      cls.tier === 3
+        ? node.act >= 4
+          ? 2 + Math.floor(node.layer / 3)
+          : 1
+        : cls.tier === 2
+        ? Math.min(6, 1 + Math.max(0, node.act - 2) * 2 + Math.floor(node.layer / 3))
+        : Math.min(4, 1 + Math.floor(node.layer / 2));
+    return createUnitInstance(cls.id, startLvl, {
+      faction: 'player',
       seedIndex: rng.int(1, 200) + i,
-    })
-  );
+    });
+  });
 
+  // Drop relics on Elite, Boss, AND Layer 4+ Skirmishes (weighted by Act rarity!)
   let relicChoices: string[] = [];
-  if (node.type === 'elite' || node.type === 'boss') {
-    const availRelics = relicRegistry
-      .getAll()
-      .filter((r) => !ownedRelicIds.includes(r.id));
-    relicChoices = rng
-      .shuffle(availRelics)
-      .slice(0, 3)
-      .map((r) => r.id);
+  if (node.type === 'elite' || node.type === 'boss' || node.layer >= 4) {
+    relicChoices = pickWeightedRelicIds(rng, node.act, node.type, ownedRelicIds, 3);
   }
 
   return {
@@ -731,51 +926,85 @@ export function generateVictoryReward(
 export function generateShopOffers(
   act: number,
   seed: number,
-  ownedRelicIds: readonly string[]
+  ownedRelicIds: readonly string[],
+  layer = 1,
+  playerMaxTier: 1 | 2 | 3 = 1
 ): ShopOffer[] {
   const rng = new SeededRNG(seed + 888);
   const offers: ShopOffer[] = [];
 
-  const recruitPool = classRegistry
-    .getAll()
-    .filter((c) => !c.enemyOnly && c.tier <= (act >= 2 ? 2 : 1));
+  const unlockTier3 = playerMaxTier >= 3 || act >= 4 || (act === 3 && layer >= 4);
+  const unlockTier2 = unlockTier3 || playerMaxTier >= 2 || act >= 2 || (act === 1 && layer >= 4);
 
-  const pickedClasses = rng.shuffle(recruitPool).slice(0, 3);
+  const playable = classRegistry.getAll().filter((c) => !c.enemyOnly);
+  const t1 = playable.filter((c) => c.tier === 1);
+  const t2 = playable.filter((c) => c.tier === 2);
+  const t3 = playable.filter((c) => c.tier === 3);
+
+  const pickedClasses: ClassDef[] = [];
+  const usedIds = new Set<string>();
+  const pickUnique = (pool: ClassDef[]) => {
+    const avail = pool.filter((c) => !usedIds.has(c.id));
+    if (avail.length === 0) return;
+    const chosen = rng.pick(avail);
+    usedIds.add(chosen.id);
+    pickedClasses.push(chosen);
+  };
+
+  if (unlockTier3) {
+    pickUnique(t3);
+    pickUnique(act >= 4 ? t3 : t2);
+    pickUnique(t2);
+  } else if (unlockTier2) {
+    pickUnique(t2);
+    if (act >= 2) pickUnique(t2);
+    else pickUnique(t1);
+    pickUnique(act >= 3 ? t2 : t1);
+  } else {
+    for (let i = 0; i < 3; i++) pickUnique(t1);
+  }
+
   pickedClasses.forEach((cls, idx) => {
-    const unit = createUnitInstance(cls.id, Math.max(1, act), {
+    const startLvl =
+      cls.tier === 3
+        ? act >= 4
+          ? 2
+          : 1
+        : cls.tier === 2
+        ? Math.min(5, 1 + Math.max(0, act - 2) * 2)
+        : Math.min(4, 1 + Math.floor(layer / 2));
+    const unit = createUnitInstance(cls.id, startLvl, {
+      faction: 'player',
       seedIndex: rng.int(1, 500) + idx,
     });
     offers.push({
       id: `shop_unit_${idx}`,
       kind: 'unit',
-      price: cls.recruitCost + (act - 1) * 15,
+      price: cls.recruitCost + (act - 1) * 10,
       purchased: false,
       unit,
     });
   });
 
-  const availRelics = relicRegistry
-    .getAll()
-    .filter((r) => !ownedRelicIds.includes(r.id));
-  rng
-    .shuffle(availRelics)
-    .slice(0, 2)
-    .forEach((relic, idx) => {
-      offers.push({
-        id: `shop_relic_${idx}`,
-        kind: 'relic',
-        price: relic.rarity === 'legendary' ? 150 : relic.rarity === 'rare' ? 110 : 75,
-        purchased: false,
-        relicId: relic.id,
-      });
+  const relicIdsPicked = pickWeightedRelicIds(rng, act, 'merchant', ownedRelicIds, 2);
+  relicIdsPicked.forEach((rId, idx) => {
+    const relic = relicRegistry.get(rId);
+    if (!relic) return;
+    offers.push({
+      id: `shop_relic_${idx}`,
+      kind: 'relic',
+      price: relic.rarity === 'legendary' ? 165 : relic.rarity === 'rare' ? 110 : 70,
+      purchased: false,
+      relicId: relic.id,
     });
+  });
 
   offers.push({
     id: 'shop_leadership',
     kind: 'leadership',
-    price: 75,
+    price: 70 + (act - 1) * 10,
     purchased: false,
-    leadershipAmount: 10,
+    leadershipAmount: 12,
   });
 
   return offers;

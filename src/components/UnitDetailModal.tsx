@@ -2,7 +2,13 @@ import React, { useState } from 'react';
 import { ArrowUpRight, Check, Pencil, Sparkles, Swords, X } from 'lucide-react';
 import type { EffectPrimitive, Faction, SkillDef, UnitGender, UnitInstance } from '../engine/types';
 import { classRegistry, skillRegistry } from '../engine/registries';
-import { computeUnitStats, STATUS_METADATA, xpNeededForLevel } from '../engine/statCalculator';
+import {
+  computeUnitStats,
+  getClassMaxLevel,
+  STATUS_METADATA,
+  xpNeededForLevel,
+} from '../engine/statCalculator';
+import { canPromoteUnit } from '../engine/rosterManager';
 import { getPortraitDataUrlSync } from '../pixi/textureLoader';
 import { useGameStore } from '../store/gameStore';
 
@@ -99,6 +105,9 @@ export const UnitDetailModal: React.FC<UnitDetailModalProps> = ({
     .filter((sk): sk is SkillDef => Boolean(sk));
 
   const nextXp = xpNeededForLevel(unit.level);
+  const maxLvl = getClassMaxLevel(unit.classId);
+  const isMaxLevel = unit.level >= maxLvl;
+  const promoteCheck = canPromoteUnit(unit);
 
   const handleSaveProfile = () => {
     updateUnitProfile(unit.id, {
@@ -149,17 +158,28 @@ export const UnitDetailModal: React.FC<UnitDetailModalProps> = ({
                 </span>
               </div>
               <div className="flex justify-between text-[#c8baa0]">
-                <span>经验值 (Lv.{unit.level})</span>
                 <span>
-                  {unit.xp} / {nextXp}
+                  等级 (Lv.{unit.level} / {maxLvl})
                 </span>
+                <span>{isMaxLevel ? '当前阶位满级' : `${unit.xp} / ${nextXp} XP`}</span>
               </div>
               <div className="w-full h-1.5 bg-black/60 rounded overflow-hidden">
                 <div
-                  className="h-full bg-[#38bdf8]"
-                  style={{ width: `${Math.min(100, (unit.xp / nextXp) * 100)}%` }}
+                  className={`h-full ${isMaxLevel ? 'bg-[#fbbf24]' : 'bg-[#38bdf8]'}`}
+                  style={{
+                    width: `${isMaxLevel ? 100 : Math.min(100, (unit.xp / nextXp) * 100)}%`,
+                  }}
                 />
               </div>
+              {unit.promotionHistory && unit.promotionHistory.length > 0 && (
+                <div className="text-[10px] text-[#d4af37] pt-1 border-t border-white/10">
+                  进阶履历：
+                  {unit.promotionHistory
+                    .map((id) => classRegistry.get(id)?.name ?? id)
+                    .join(' → ')}{' '}
+                  → {cls.name}
+                </div>
+              )}
             </div>
           </div>
 
@@ -334,16 +354,23 @@ export const UnitDetailModal: React.FC<UnitDetailModalProps> = ({
             {/* Class Promotion Tree */}
             {cls.promotionTargets.length > 0 && (
               <div>
-                <div className="text-xs uppercase tracking-widest text-[#d4af37] font-display mb-2 flex items-center gap-1.5">
-                  <Sparkles className="w-3.5 h-3.5" />
-                  <span>高阶转职分支（Promotion Tree）</span>
+                <div className="text-xs uppercase tracking-widest text-[#d4af37] font-display mb-1.5 flex items-center justify-between gap-1.5">
+                  <span className="flex items-center gap-1.5">
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>高阶转职体系（满级 Lv.{promoteCheck.requiredLevel} 解锁 · 保留成长属性并重置 Lv.1）</span>
+                  </span>
                 </div>
+                {!promoteCheck.ok && (
+                  <div className="text-[11px] text-[#fbbf24] mb-2 px-2.5 py-1 rounded bg-[#3b2c15]/65 border border-[#b99b63]/35">
+                    🔒 {promoteCheck.reason}（当前 Lv.{unit.level} / {promoteCheck.requiredLevel}）
+                  </div>
+                )}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   {cls.promotionTargets.map((targetId) => {
                     const target = classRegistry.get(targetId);
                     if (!target) return null;
-                    const cost = target.promoteCost ?? 70;
-                    const affordable = gold >= cost;
+                    const cost = target.promoteCost ?? (target.tier === 3 ? 140 : 75);
+                    const affordable = gold >= cost && promoteCheck.ok;
                     return (
                       <div
                         key={target.id}
@@ -352,10 +379,10 @@ export const UnitDetailModal: React.FC<UnitDetailModalProps> = ({
                         <div>
                           <div className="flex items-center justify-between">
                             <span className="font-bold text-sm text-[#f7e2aa]">
-                              {target.name}
+                              [{target.tier}阶] {target.name}
                             </span>
                             <span className="text-[11px] text-[#a8997e]">
-                              统御 {target.leadershipCost}
+                              统御 {target.leadershipCost} · AP {target.baseStats.ap}/PP {target.baseStats.pp}
                             </span>
                           </div>
                           <p className="text-[11px] text-[#b9ab92] mt-1">{target.description}</p>
@@ -367,7 +394,11 @@ export const UnitDetailModal: React.FC<UnitDetailModalProps> = ({
                             className="btn-gold w-full py-1.5 rounded text-xs font-semibold flex items-center justify-center gap-1 cursor-pointer"
                           >
                             <ArrowUpRight className="w-3.5 h-3.5" />
-                            <span>转职晋升（{cost} 金币）</span>
+                            <span>
+                              {!promoteCheck.ok
+                                ? `需达到 Lv.${promoteCheck.requiredLevel} 满级`
+                                : `晋升 ${target.tier} 阶（${cost} 金币）`}
+                            </span>
                           </button>
                         )}
                       </div>

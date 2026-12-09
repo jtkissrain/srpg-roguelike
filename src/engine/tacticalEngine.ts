@@ -24,9 +24,10 @@ export function getReachableTiles(
   map: TacticalMapState,
   mover: Squad,
   allSquads: Squad[],
-  unitsById: Record<string, UnitInstance>
+  unitsById: Record<string, UnitInstance>,
+  relicIds: readonly string[] = []
 ): Map<string, { x: number; y: number; cost: number; parent: string | null }> {
-  const moveRange = getSquadMoveRange(mover, unitsById);
+  const moveRange = getSquadMoveRange(mover, unitsById, relicIds);
   const visited = new Map<string, { x: number; y: number; cost: number; parent: string | null }>();
 
   const enemyPos = new Set<string>();
@@ -98,9 +99,12 @@ export function getAttackableEnemyIds(
   fromX: number,
   fromY: number,
   enemies: Squad[],
-  unitsById: Record<string, UnitInstance>
+  unitsById: Record<string, UnitInstance>,
+  relicIds: readonly string[] = [],
+  map?: TacticalMapState
 ): string[] {
-  const range = getSquadAttackRange(attacker, unitsById);
+  const standingTerrain = map?.tiles[fromY]?.[fromX]?.terrain;
+  const range = getSquadAttackRange(attacker, unitsById, relicIds, standingTerrain);
   const result: string[] = [];
 
   for (const enemy of enemies) {
@@ -147,13 +151,13 @@ export function computeEnemyAiAction(
 
   const allSquads = [...playerSquads, ...map.enemySquads];
   const reachable = getReachableTiles(map, enemySquad, allSquads, allUnitsById);
-  const range = getSquadAttackRange(enemySquad, allUnitsById);
 
   let bestAttackScore = -Infinity;
   let bestAction: EnemyAiAction | null = null;
 
   for (const tile of reachable.values()) {
     const terrain = terrainRegistry.get(map.tiles[tile.y][tile.x].terrain);
+    const range = getSquadAttackRange(enemySquad, allUnitsById, [], terrain.type);
     for (const target of alivePlayers) {
       const dist = manhattan(tile.x, tile.y, target.mapX, target.mapY);
       if (dist >= range.min && dist <= range.max) {

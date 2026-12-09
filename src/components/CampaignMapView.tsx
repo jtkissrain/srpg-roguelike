@@ -13,11 +13,14 @@ import {
   Sparkles,
   Swords,
   Users,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import type { CampaignNode, CampaignNodeType } from '../engine/types';
 import { DIFFICULTY_CONFIGS } from '../engine/campaignGenerator';
 import { relicRegistry } from '../engine/registries';
 import { useGameStore } from '../store/gameStore';
+import { RELIC_RARITY_STYLES } from './relicStyles';
 
 const NODE_STYLE: Record<
   CampaignNodeType,
@@ -64,6 +67,7 @@ const NODE_STYLE: Record<
 export const CampaignMapView: React.FC = () => {
   const campaignMap = useGameStore((s) => s.campaignMap);
   const difficulty = useGameStore((s) => s.difficulty);
+  const audioMuted = useGameStore((s) => s.audioMuted);
   const gold = useGameStore((s) => s.gold);
   const relicIds = useGameStore((s) => s.relicIds);
   const squads = useGameStore((s) => s.squads);
@@ -71,6 +75,7 @@ export const CampaignMapView: React.FC = () => {
   const runSeed = useGameStore((s) => s.runSeed);
 
   const enterCampaignNode = useGameStore((s) => s.enterCampaignNode);
+  const setAudioConfig = useGameStore((s) => s.setAudioConfig);
   const setShowBarracks = useGameStore((s) => s.setShowBarracks);
   const setShowCodex = useGameStore((s) => s.setShowCodex);
   const setShowStageEditor = useGameStore((s) => s.setShowStageEditor);
@@ -119,18 +124,19 @@ export const CampaignMapView: React.FC = () => {
           </div>
         </div>
 
-        {/* Owned Relics Bar */}
+        {/* Owned Relics Bar (Common = Green, Rare = Blue, Legendary = Purple) */}
         <div className="hidden xl:flex items-center gap-2 max-w-[420px] overflow-x-auto py-1">
           {relicIds.map((rId) => {
             const relic = relicRegistry.get(rId);
             if (!relic) return null;
+            const style = RELIC_RARITY_STYLES[relic.rarity];
             return (
               <div
                 key={rId}
-                title={`${relic.name}：${relic.description}`}
-                className="px-2.5 py-1 rounded bg-[#2a2219] border border-[#b99b63]/45 text-xs text-[#f3dc9e] flex items-center gap-1.5 shrink-0"
+                title={`[${style.shortLabel}] ${relic.name}：${relic.description}`}
+                className={`px-2.5 py-1 rounded border text-xs flex items-center gap-1.5 shrink-0 ${style.bgClass} ${style.borderClass} ${style.textClass}`}
               >
-                <Shield className="w-3.5 h-3.5 text-[#d4af37]" />
+                <Shield className="w-3.5 h-3.5" style={{ color: style.iconColor }} />
                 <span>{relic.name}</span>
               </div>
             );
@@ -151,12 +157,23 @@ export const CampaignMapView: React.FC = () => {
             <span>编队整备 ({squads.length}队 / {Object.keys(units).length}人)</span>
           </button>
           <button
+            onClick={() => setAudioConfig({ audioMuted: !audioMuted })}
+            className="btn-iron p-2 rounded cursor-pointer"
+            title={audioMuted ? '开启音频' : '静音'}
+          >
+            {audioMuted ? (
+              <VolumeX className="w-4 h-4 text-[#f87171]" />
+            ) : (
+              <Volume2 className="w-4 h-4 text-[#d4af37]" />
+            )}
+          </button>
+          <button
             onClick={() => setShowStageEditor(true)}
             className="btn-iron px-3 py-2 rounded text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
-            title="可视化自定义关卡编辑器"
+            title="铁誓永久数据工坊（关卡/角色/职业/技能）"
           >
             <MapIcon className="w-4 h-4 text-[#d4af37]" />
-            <span>关卡编辑</span>
+            <span>数据工坊</span>
           </button>
           <button
             onClick={() => setShowCodex(true)}

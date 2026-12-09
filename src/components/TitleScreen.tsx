@@ -5,7 +5,7 @@ import { DIFFICULTY_CONFIGS } from '../engine/campaignGenerator';
 import { useGameStore } from '../store/gameStore';
 import { hashStringToSeed } from '../engine/rng';
 
-const DIFFICULTIES: DifficultyLevel[] = ['casual', 'standard', 'hardcore'];
+const DIFFICULTIES: DifficultyLevel[] = ['standard', 'hardcore', 'nightmare'];
 
 export const TitleScreen: React.FC = () => {
   const hasActiveRun = useGameStore((s) => s.hasActiveRun);
@@ -133,7 +133,7 @@ export const TitleScreen: React.FC = () => {
               className="btn-iron py-2.5 rounded text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <MapIcon className="w-4 h-4 text-[#d4af37]" />
-              <span>自定义关卡编辑器</span>
+              <span>永久数据工坊（关卡/角色/职业/技能）</span>
             </button>
             <button
               onClick={() => setShowCodex(true)}

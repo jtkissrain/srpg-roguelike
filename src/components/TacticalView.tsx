@@ -14,7 +14,7 @@ import {
   getReachableTiles,
 } from '../engine/tacticalEngine';
 import { forecastSquadBattle } from '../engine/combatSimulator';
-import { getSquadHpSummary } from '../engine/rosterManager';
+import { getSquadHpSummary, getSquadMobilityDetails } from '../engine/rosterManager';
 import { classRegistry, terrainRegistry } from '../engine/registries';
 import { TacticalMapCanvas } from '../pixi/TacticalMapCanvas';
 import { BattleStageCanvas } from '../pixi/BattleStageCanvas';
@@ -69,9 +69,9 @@ export const TacticalView: React.FC = () => {
     ) {
       return new Set<string>();
     }
-    const map = getReachableTiles(tacticalMap, selectedSquad, allSquads, allUnitsById);
+    const map = getReachableTiles(tacticalMap, selectedSquad, allSquads, allUnitsById, relicIds);
     return new Set(map.keys());
-  }, [tacticalMap, selectedSquad, allSquads, allUnitsById]);
+  }, [tacticalMap, selectedSquad, allSquads, allUnitsById, relicIds]);
 
   const attackableSquadIds = useMemo(() => {
     if (
@@ -89,10 +89,12 @@ export const TacticalView: React.FC = () => {
         selectedSquad.mapX,
         selectedSquad.mapY,
         tacticalMap.enemySquads,
-        allUnitsById
+        allUnitsById,
+        relicIds,
+        tacticalMap
       )
     );
-  }, [tacticalMap, selectedSquad, allUnitsById]);
+  }, [tacticalMap, selectedSquad, allUnitsById, relicIds]);
 
   const hoveredEnemySquad = useMemo(() => {
     if (!hoveredTile || !tacticalMap) return null;
@@ -327,6 +329,21 @@ export const TacticalView: React.FC = () => {
                   {getSquadHpSummary(inspectedSquad, allUnitsById, relicIds).pct}% HP
                 </span>
               </div>
+
+              {(() => {
+                const tileTerrain = tacticalMap.tiles[inspectedSquad.mapY]?.[inspectedSquad.mapX]?.terrain;
+                const mob = getSquadMobilityDetails(inspectedSquad, allUnitsById, relicIds, tileTerrain);
+                return (
+                  <div className="mb-2 px-2 py-1 rounded bg-black/35 border border-white/10 text-[10px] text-[#cbbda4] flex flex-wrap gap-x-2.5 gap-y-0.5">
+                    <span>
+                      移动 <strong className="text-[#93c5fd]">{mob.moveRange}格</strong> ({mob.moveBreakdown[0]})
+                    </span>
+                    <span>
+                      射程 <strong className="text-[#fca5a5]">{mob.attackRange.min}-{mob.attackRange.max}格</strong>
+                    </span>
+                  </div>
+                );
+              })()}
 
               <div className="grid grid-cols-3 gap-1.5">
                 {([0, 1, 2] as GridRow[]).map((row) =>
