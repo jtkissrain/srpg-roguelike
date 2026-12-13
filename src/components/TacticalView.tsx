@@ -14,7 +14,11 @@ import {
   getReachableTiles,
 } from '../engine/tacticalEngine';
 import { forecastSquadBattle } from '../engine/combatSimulator';
-import { getSquadHpSummary, getSquadMobilityDetails } from '../engine/rosterManager';
+import {
+  getSquadHpSummary,
+  getSquadLeadershipStatus,
+  getSquadMobilityDetails,
+} from '../engine/rosterManager';
 import { classRegistry, terrainRegistry } from '../engine/registries';
 import { TacticalMapCanvas } from '../pixi/TacticalMapCanvas';
 import { BattleStageCanvas } from '../pixi/BattleStageCanvas';
@@ -26,6 +30,7 @@ export const TacticalView: React.FC = () => {
   const squads = useGameStore((s) => s.squads);
   const units = useGameStore((s) => s.units);
   const relicIds = useGameStore((s) => s.relicIds);
+  const globalLeadershipBonus = useGameStore((s) => s.globalLeadershipBonus ?? 0);
   const runSeed = useGameStore((s) => s.runSeed);
   const selectedSquadId = useGameStore((s) => s.selectedSquadId);
   const activeBattleResult = useGameStore((s) => s.activeBattleResult);
@@ -124,6 +129,7 @@ export const TacticalView: React.FC = () => {
       defenderSquad: hoveredEnemySquad,
       unitsById: allUnitsById,
       playerRelicIds: relicIds,
+      globalLeadershipBonus,
       attackerTerrain: terrainRegistry.get(
         tacticalMap.tiles[selectedSquad.mapY][selectedSquad.mapX].terrain
       ),
@@ -131,7 +137,16 @@ export const TacticalView: React.FC = () => {
         tacticalMap.tiles[hoveredEnemySquad.mapY][hoveredEnemySquad.mapX].terrain
       ),
     });
-  }, [tacticalMap, selectedSquad, hoveredEnemySquad, attackableSquadIds, runSeed, allUnitsById, relicIds]);
+  }, [
+    tacticalMap,
+    selectedSquad,
+    hoveredEnemySquad,
+    attackableSquadIds,
+    runSeed,
+    allUnitsById,
+    relicIds,
+    globalLeadershipBonus,
+  ]);
 
   if (!tacticalMap) return null;
 
@@ -333,14 +348,30 @@ export const TacticalView: React.FC = () => {
               {(() => {
                 const tileTerrain = tacticalMap.tiles[inspectedSquad.mapY]?.[inspectedSquad.mapX]?.terrain;
                 const mob = getSquadMobilityDetails(inspectedSquad, allUnitsById, relicIds, tileTerrain);
+                const leadSt =
+                  inspectedSquad.faction === 'player'
+                    ? getSquadLeadershipStatus(
+                        inspectedSquad,
+                        allUnitsById,
+                        globalLeadershipBonus,
+                        relicIds
+                      )
+                    : null;
                 return (
-                  <div className="mb-2 px-2 py-1 rounded bg-black/35 border border-white/10 text-[10px] text-[#cbbda4] flex flex-wrap gap-x-2.5 gap-y-0.5">
-                    <span>
-                      移动 <strong className="text-[#93c5fd]">{mob.moveRange}格</strong> ({mob.moveBreakdown[0]})
-                    </span>
-                    <span>
-                      射程 <strong className="text-[#fca5a5]">{mob.attackRange.min}-{mob.attackRange.max}格</strong>
-                    </span>
+                  <div className="mb-2 space-y-1">
+                    {leadSt && leadSt.overcap > 0 && (
+                      <div className="px-2 py-1 rounded bg-[#4a1414] border border-[#ef4444] text-[10px] text-[#fecaca] font-semibold">
+                        ⚠ 统御超载 {leadSt.used}/{leadSt.max}（全队战斗属性 -{leadSt.penaltyPct}%）
+                      </div>
+                    )}
+                    <div className="px-2 py-1 rounded bg-black/35 border border-white/10 text-[10px] text-[#cbbda4] flex flex-wrap gap-x-2.5 gap-y-0.5">
+                      <span>
+                        移动 <strong className="text-[#93c5fd]">{mob.moveRange}格</strong> ({mob.moveBreakdown[0]})
+                      </span>
+                      <span>
+                        射程 <strong className="text-[#fca5a5]">{mob.attackRange.min}-{mob.attackRange.max}格</strong>
+                      </span>
+                    </div>
                   </div>
                 );
               })()}

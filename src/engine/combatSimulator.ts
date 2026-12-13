@@ -19,6 +19,7 @@ import type {
 } from './types';
 import { classRegistry, relicRegistry, skillRegistry } from './registries';
 import { applyStatusModifiers, computeUnitStats } from './statCalculator';
+import { getSquadLeadershipStatus } from './rosterManager';
 import {
   evaluateConditions,
   executeEffectPrimitives,
@@ -34,6 +35,7 @@ export interface SimulateBattleInput {
   defenderSquad: Squad;
   unitsById: Record<string, UnitInstance>;
   playerRelicIds: readonly string[];
+  globalLeadershipBonus?: number;
   attackerTerrain?: TerrainDef;
   defenderTerrain?: TerrainDef;
   backgroundId?: string;
@@ -43,10 +45,24 @@ function buildSnapshot(
   unit: UnitInstance,
   faction: Faction,
   relicIds: readonly string[],
-  terrain?: TerrainDef
+  terrain?: TerrainDef,
+  overcapPenaltyPct = 0
 ): CombatUnitSnapshot {
   const activeRelics = faction === 'player' ? relicIds : [];
-  const stats = computeUnitStats(unit, activeRelics, terrain);
+  const rawStats = computeUnitStats(unit, activeRelics, terrain);
+  const mult = overcapPenaltyPct > 0 ? Math.max(0.5, (100 - overcapPenaltyPct) / 100) : 1;
+  const stats =
+    overcapPenaltyPct > 0
+      ? {
+          ...rawStats,
+          atk: Math.max(1, Math.round(rawStats.atk * mult)),
+          mag: Math.max(1, Math.round(rawStats.mag * mult)),
+          def: Math.max(1, Math.round(rawStats.def * mult)),
+          res: Math.max(1, Math.round(rawStats.res * mult)),
+          spd: Math.max(1, Math.round(rawStats.spd * mult)),
+          eva: Math.max(0, Math.round(rawStats.eva * mult)),
+        }
+      : rawStats;
   const hp = Math.min(stats.maxHp, Math.max(0, unit.currentHp));
 
   const statuses: CombatUnitSnapshot['statuses'] = [];
@@ -117,11 +133,36 @@ export function simulateSquadBattle(input: SimulateBattleInput): BattleResult {
 
   const units: CombatUnitSnapshot[] = [];
 
+  const atkPenalty =
+    input.attackerSquad.faction === 'player'
+      ? getSquadLeadershipStatus(
+          input.attackerSquad,
+          input.unitsById,
+          input.globalLeadershipBonus ?? 0,
+          input.playerRelicIds
+        ).penaltyPct
+      : 0;
+  const defPenalty =
+    input.defenderSquad.faction === 'player'
+      ? getSquadLeadershipStatus(
+          input.defenderSquad,
+          input.unitsById,
+          input.globalLeadershipBonus ?? 0,
+          input.playerRelicIds
+        ).penaltyPct
+      : 0;
+
   for (const uid of input.attackerSquad.unitIds) {
     const u = input.unitsById[uid];
     if (u && u.currentHp > 0) {
       units.push(
-        buildSnapshot(u, input.attackerSquad.faction, input.playerRelicIds, input.attackerTerrain)
+        buildSnapshot(
+          u,
+          input.attackerSquad.faction,
+          input.playerRelicIds,
+          input.attackerTerrain,
+          atkPenalty
+        )
       );
     }
   }
@@ -130,7 +171,13 @@ export function simulateSquadBattle(input: SimulateBattleInput): BattleResult {
     const u = input.unitsById[uid];
     if (u && u.currentHp > 0) {
       units.push(
-        buildSnapshot(u, input.defenderSquad.faction, input.playerRelicIds, input.defenderTerrain)
+        buildSnapshot(
+          u,
+          input.defenderSquad.faction,
+          input.playerRelicIds,
+          input.defenderTerrain,
+          defPenalty
+        )
       );
     }
   }
@@ -544,7 +591,7 @@ export function simulateSquadBattle(input: SimulateBattleInput): BattleResult {
   ).length;
 
   const xpEarned =
-    45 + defenderCasualties * 25 + (winner === 'player' ? 35 : 15);
+    26 + defenderCasualties * 14 + (winner === 'player' ? 22 : 10);
 
   return {
     seed: input.seed,

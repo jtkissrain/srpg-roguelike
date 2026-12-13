@@ -101,6 +101,12 @@ export function computeUnitStats(
   const cls = classRegistry.getOrThrow(unit.classId);
   const lvlBonus = Math.max(0, unit.level - 1);
 
+  const baseLeadership =
+    cls.baseStats.leadership ?? (cls.tier === 1 ? 14 : cls.tier === 2 ? 18 : 22);
+  const growthLeadership =
+    cls.growth.leadership ?? (cls.tier === 1 ? 0.85 : cls.tier === 2 ? 1.0 : 1.15);
+  const protagonistLeadGrowth = unit.isProtagonist ? 0.45 * lvlBonus : 0;
+
   const stats: BaseStats = {
     maxHp: Math.round(cls.baseStats.maxHp + cls.growth.maxHp * lvlBonus),
     atk: Math.round(cls.baseStats.atk + cls.growth.atk * lvlBonus),
@@ -108,6 +114,7 @@ export function computeUnitStats(
     def: Math.round(cls.baseStats.def + cls.growth.def * lvlBonus),
     res: Math.round(cls.baseStats.res + cls.growth.res * lvlBonus),
     spd: Math.round(cls.baseStats.spd + cls.growth.spd * lvlBonus),
+    leadership: Math.round(baseLeadership + growthLeadership * lvlBonus + protagonistLeadGrowth),
     crit: cls.baseStats.crit,
     acc: cls.baseStats.acc,
     eva: cls.baseStats.eva,
@@ -174,17 +181,17 @@ export function applyStatusModifiers(base: BaseStats, statuses: readonly CombatS
 }
 
 export const TIER_MAX_LEVEL: Record<1 | 2 | 3, number> = {
-  1: 5,
-  2: 8,
-  3: 12,
+  1: 20,
+  2: 20,
+  3: 20,
 };
 
 export function getClassMaxLevel(classId: string): number {
   const cls = classRegistry.get(classId);
-  if (!cls) return 10;
-  return TIER_MAX_LEVEL[cls.tier] ?? 10;
+  if (!cls) return 20;
+  return TIER_MAX_LEVEL[cls.tier] ?? 20;
 }
 
 export function xpNeededForLevel(level: number): number {
-  return 35 + (level - 1) * 20;
+  return Math.round(52 + (level - 1) * 14);
 }

@@ -37,9 +37,11 @@ import {
   canPromoteUnit,
   createUnitInstance,
   getSquadHpSummary,
+  getSquadLeadershipStatus,
   MAX_PLAYER_SQUADS,
   promoteUnit,
 } from '../engine/rosterManager';
+import { PROTAGONIST_REUNION_STORIES } from '../data/story/campaignStory';
 import {
   checkTacticalVictory,
   computeEnemyAiAction,
@@ -72,12 +74,15 @@ export interface DefaultStarterSpec {
   gender: UnitGender;
   bio: string;
   classId: string;
-  squadIdx: number; // 0, 1, or -1 (reserve)
+  squadIdx: number; // 0, 1, or -1 (joins via first 4 victory reunions)
+  reunionOrder?: 1 | 2 | 3 | 4;
   row?: GridRow;
   col?: GridCol;
+  /** 主角团专属基础属性与高额统御加成（高于普通 NPC） */
+  protagonistBonus: Partial<BaseStats>;
 }
 
-/** Built-in default 8 starting heroes (preserving user's custom Chinese names & genders) */
+/** Built-in default 8 core protagonists (preserving user's custom Chinese names & genders) */
 export const DEFAULT_STARTER_HEROES: DefaultStarterSpec[] = [
   {
     id: 'p_unit_1',
@@ -88,26 +93,8 @@ export const DEFAULT_STARTER_HEROES: DefaultStarterSpec[] = [
     squadIdx: 0,
     row: 1,
     col: 2,
-  },
-  {
-    id: 'p_unit_2',
-    name: '独孤绝',
-    gender: 'female',
-    bio: '高地铁匠之女，双手大剑令敌方前排胆寒。',
-    classId: 'oath_footman',
-    squadIdx: 0,
-    row: 0,
-    col: 2,
-  },
-  {
-    id: 'p_unit_3',
-    name: '林清秋',
-    gender: 'female',
-    bio: '灰松林出身的神射手，擅长点杀敌方后排施法者。',
-    classId: 'longbowman',
-    squadIdx: 0,
-    row: 2,
-    col: 0,
+    // 初始统御 15 + 7 = 22（队长半价占4 + 叶知秋8 = 12/22，正好可再编1人成3人队！）
+    protagonistBonus: { maxHp: 14, atk: 3, def: 4, res: 2, spd: 1, leadership: 7 },
   },
   {
     id: 'p_unit_4',
@@ -118,6 +105,7 @@ export const DEFAULT_STARTER_HEROES: DefaultStarterSpec[] = [
     squadIdx: 0,
     row: 1,
     col: 0,
+    protagonistBonus: { maxHp: 10, mag: 4, res: 3, spd: 2, leadership: 6 },
   },
   {
     id: 'p_unit_5',
@@ -128,16 +116,29 @@ export const DEFAULT_STARTER_HEROES: DefaultStarterSpec[] = [
     squadIdx: 1,
     row: 1,
     col: 2,
+    // 初始统御 15 + 4 = 19（队长半价占4 + 林清秋8 = 12/19，初始稳编2人，升级后解锁第3人！）
+    protagonistBonus: { maxHp: 12, atk: 4, def: 2, spd: 2, leadership: 4 },
   },
   {
-    id: 'p_unit_6',
-    name: '裴青鸾',
+    id: 'p_unit_3',
+    name: '林清秋',
     gender: 'female',
-    bio: '沉默如铁砧的重装盾卫，专职保护后排法师。',
-    classId: 'iron_vanguard',
+    bio: '灰松林出身的神射手，擅长点杀敌方后排施法者。',
+    classId: 'longbowman',
     squadIdx: 1,
-    row: 2,
-    col: 2,
+    row: 1,
+    col: 0,
+    protagonistBonus: { maxHp: 10, atk: 4, spd: 3, crit: 4, leadership: 7 },
+  },
+  {
+    id: 'p_unit_2',
+    name: '独孤绝',
+    gender: 'female',
+    bio: '高地铁匠之女，双手大剑令敌方前排胆寒。',
+    classId: 'oath_footman',
+    squadIdx: -1,
+    reunionOrder: 1,
+    protagonistBonus: { maxHp: 13, atk: 4, def: 2, spd: 2, leadership: 8 },
   },
   {
     id: 'p_unit_7',
@@ -145,9 +146,19 @@ export const DEFAULT_STARTER_HEROES: DefaultStarterSpec[] = [
     gender: 'female',
     bio: '被学院驱逐的炎术学徒，以余烬火球融化重甲。',
     classId: 'hedge_mage',
-    squadIdx: 1,
-    row: 0,
-    col: 0,
+    squadIdx: -1,
+    reunionOrder: 2,
+    protagonistBonus: { maxHp: 10, mag: 5, res: 3, spd: 2, leadership: 7 },
+  },
+  {
+    id: 'p_unit_6',
+    name: '裴青鸾',
+    gender: 'female',
+    bio: '沉默如铁砧的重装盾卫，专职保护后排法师。',
+    classId: 'iron_vanguard',
+    squadIdx: -1,
+    reunionOrder: 3,
+    protagonistBonus: { maxHp: 15, atk: 3, def: 4, res: 2, leadership: 7 },
   },
   {
     id: 'p_unit_8',
@@ -156,8 +167,51 @@ export const DEFAULT_STARTER_HEROES: DefaultStarterSpec[] = [
     bio: '久经战场的自由剑士，随时待命增援前线。',
     classId: 'oath_footman',
     squadIdx: -1,
+    reunionOrder: 4,
+    protagonistBonus: { maxHp: 13, atk: 4, def: 2, spd: 2, crit: 3, leadership: 8 },
   },
 ];
+
+function mergeBonusStats(
+  base?: Partial<BaseStats>,
+  extra?: Partial<BaseStats>
+): Partial<BaseStats> | undefined {
+  if (!base && !extra) return undefined;
+  const out: Partial<BaseStats> = { ...(base ?? {}) };
+  if (extra) {
+    for (const k of Object.keys(extra) as Array<keyof BaseStats>) {
+      const v = extra[k];
+      if (typeof v === 'number') {
+        out[k] = (out[k] ?? 0) + v;
+      }
+    }
+  }
+  return out;
+}
+
+function buildProtagonistUnit(
+  spec: DefaultStarterSpec,
+  level: number,
+  seedIndex: number,
+  mods: PermanentModsData
+): UnitInstance {
+  const ov = mods.starterHeroOverrides[spec.id];
+  const resolvedClassId =
+    ov && classRegistry.has(ov.classId) ? ov.classId : spec.classId;
+  const mergedBonus = mergeBonusStats(spec.protagonistBonus, ov?.bonusStats);
+  return createUnitInstance(resolvedClassId, Math.max(level, ov?.level ?? 1), {
+    id: spec.id,
+    name: ov?.name ?? spec.name,
+    gender: ov?.gender ?? spec.gender,
+    bio: ov?.bio ?? spec.bio,
+    faction: 'player',
+    row: spec.row,
+    col: spec.col,
+    seedIndex,
+    bonusStats: mergedBonus,
+    isProtagonist: true,
+  });
+}
 
 export type GameScreen =
   | 'title'
@@ -182,6 +236,10 @@ interface GameState {
   act: number;
   gold: number;
   relicIds: string[];
+  /** 全局统御奖励（营地演练/商店敕令累计，对所有现有和未来新建小队永久生效） */
+  globalLeadershipBonus: number;
+  /** 已完成的主角团重逢次数 (0..4)，前 4 次战斗胜利固定依次加入剩余 4 位主角 */
+  protagonistJoinStep: number;
 
   // Permanent Workshop Mods (independent storage across ALL future runs!)
   permanentMods: PermanentModsData;
@@ -211,6 +269,7 @@ interface GameState {
   victoryReward: VictoryReward | null;
 
   // UI Modals
+  showPrologueModal: boolean;
   showBarracks: boolean;
   showCodex: boolean;
   showSystemMenu: boolean;
@@ -228,6 +287,7 @@ interface GameState {
   clearSavedRun: () => void;
   exitGame: () => void;
   reenterFromExit: () => void;
+  setShowPrologueModal: (open: boolean) => void;
   setShowBarracks: (open: boolean) => void;
   setShowCodex: (open: boolean) => void;
   setShowSystemMenu: (open: boolean) => void;
@@ -262,7 +322,8 @@ interface GameState {
   chooseShrineBlessingHeal: () => void;
 
   // Squad & Roster Management
-  createNewSquad: () => void;
+  createNewSquad: (leaderUnitId?: string) => void;
+  disbandSquad: (squadId: string) => void;
   placeUnitInSquad: (squadId: string, unitId: string, row: GridRow, col: GridCol) => void;
   removeUnitFromSquad: (squadId: string, unitId: string) => void;
   setSquadLeader: (squadId: string, unitId: string) => void;
@@ -292,32 +353,19 @@ interface GameState {
 
 function createInitialRoster(
   seed: number,
-  difficulty: DifficultyLevel,
+  _difficulty: DifficultyLevel,
   mods: PermanentModsData
 ): {
   units: Record<string, UnitInstance>;
   squads: Squad[];
 } {
-  const leadBonus = DIFFICULTY_CONFIGS[difficulty].leadershipBonus;
   const units: Record<string, UnitInstance> = {};
   const sq0Ids: string[] = [];
   const sq1Ids: string[] = [];
 
-  DEFAULT_STARTER_HEROES.forEach((spec, idx) => {
-    const ov = mods.starterHeroOverrides[spec.id];
-    const resolvedClassId =
-      ov && classRegistry.has(ov.classId) ? ov.classId : spec.classId;
-    const inst = createUnitInstance(resolvedClassId, ov?.level ?? 1, {
-      id: spec.id,
-      name: ov?.name ?? spec.name,
-      gender: ov?.gender ?? spec.gender,
-      bio: ov?.bio ?? spec.bio,
-      faction: 'player',
-      row: spec.row,
-      col: spec.col,
-      seedIndex: (seed + idx) % 28,
-      bonusStats: ov?.bonusStats,
-    });
+  // 开局仅登场初始 4 人主角团（含盾与治疗，分编 2 队）；其余 4 人将在前 4 战胜利重逢归队！
+  DEFAULT_STARTER_HEROES.filter((spec) => !spec.reunionOrder).forEach((spec, idx) => {
+    const inst = buildProtagonistUnit(spec, 1, (seed + idx) % 28, mods);
     units[inst.id] = inst;
     if (spec.squadIdx === 0) sq0Ids.push(inst.id);
     else if (spec.squadIdx === 1) sq1Ids.push(inst.id);
@@ -326,11 +374,11 @@ function createInitialRoster(
   const squads: Squad[] = [
     {
       id: 'psquad_1',
-      name: '铁誓第一盾团',
+      name: '铁誓第一中队',
       faction: 'player',
       leaderUnitId: sq0Ids[0] ?? 'p_unit_1',
       unitIds: sq0Ids,
-      maxLeadership: 60 + leadBonus,
+      maxLeadership: 22,
       mapX: 1,
       mapY: 3,
       hasMoved: false,
@@ -340,11 +388,11 @@ function createInitialRoster(
     },
     {
       id: 'psquad_2',
-      name: '灰烬骑兵先锋',
+      name: '破晓游骑队',
       faction: 'player',
       leaderUnitId: sq1Ids[0] ?? 'p_unit_5',
       unitIds: sq1Ids,
-      maxLeadership: 55 + leadBonus,
+      maxLeadership: 19,
       mapX: 2,
       mapY: 5,
       hasMoved: false,
@@ -367,6 +415,8 @@ export const useGameStore = create<GameState>()(
       act: 1,
       gold: 110,
       relicIds: [],
+      globalLeadershipBonus: 0,
+      protagonistJoinStep: 0,
       permanentMods: initialPermanentMods,
       bgmVolume: 0.35,
       sfxVolume: 0.65,
@@ -382,6 +432,7 @@ export const useGameStore = create<GameState>()(
       shopOffers: [],
       shrineRelicChoices: [],
       victoryReward: null,
+      showPrologueModal: false,
       showBarracks: false,
       showCodex: false,
       showSystemMenu: false,
@@ -420,6 +471,8 @@ export const useGameStore = create<GameState>()(
           act: 1,
           gold: 130,
           relicIds: ['ashen_chalice'],
+          globalLeadershipBonus: DIFFICULTY_CONFIGS[chosenDiff].leadershipBonus,
+          protagonistJoinStep: 0,
           units,
           squads,
           campaignMap,
@@ -431,6 +484,7 @@ export const useGameStore = create<GameState>()(
           shopOffers: [],
           shrineRelicChoices: [],
           victoryReward: null,
+          showPrologueModal: true,
           showBarracks: false,
           showCodex: false,
           showSystemMenu: false,
@@ -510,6 +564,7 @@ export const useGameStore = create<GameState>()(
         }
       },
       reenterFromExit: () => set({ exitedGame: false, screen: 'title' }),
+      setShowPrologueModal: (open) => set({ showPrologueModal: open }),
       setShowBarracks: (open) => set({ showBarracks: open }),
       setShowCodex: (open) => set({ showCodex: open }),
       setShowSystemMenu: (open) => set({ showSystemMenu: open }),
@@ -856,13 +911,10 @@ export const useGameStore = create<GameState>()(
 
       campTrainLeadership: () => {
         const st = get();
-        const nextSquads = st.squads.map((sq) => ({
-          ...sq,
-          maxLeadership: sq.maxLeadership + 6,
-        }));
+        const nextBonus = (st.globalLeadershipBonus ?? 0) + 6;
         set({
-          squads: nextSquads,
-          toastMessage: '完成战术演练：所有小队最大统御值 +6！',
+          globalLeadershipBonus: nextBonus,
+          toastMessage: `完成全军阵法演练：全局统御奖励 +6（当前累计 +${nextBonus}，未来新建小队亦自动生效）！`,
         });
         get().leaveNonCombatNode();
       },
@@ -891,14 +943,12 @@ export const useGameStore = create<GameState>()(
             toastMessage: `获得遗物【${relicRegistry.get(offer.relicId)?.name ?? ''}】！`,
           });
         } else if (offer.kind === 'leadership' && offer.leadershipAmount) {
+          const nextBonus = (st.globalLeadershipBonus ?? 0) + offer.leadershipAmount;
           set({
             gold: st.gold - offer.price,
             shopOffers: nextOffers,
-            squads: st.squads.map((sq) => ({
-              ...sq,
-              maxLeadership: sq.maxLeadership + offer.leadershipAmount!,
-            })),
-            toastMessage: `购买兵权敕令：全小队最大统御值 +${offer.leadershipAmount}！`,
+            globalLeadershipBonus: nextBonus,
+            toastMessage: `购买全局兵权敕令：全军与未来新建小队统御上限 +${offer.leadershipAmount}（累计 +${nextBonus}）！`,
           });
         }
       },
@@ -917,12 +967,12 @@ export const useGameStore = create<GameState>()(
         const st = get();
         const nextUnits: Record<string, UnitInstance> = {};
         for (const [id, u] of Object.entries(st.units)) {
-          const { unit } = awardUnitXp(u, 65);
+          const { unit } = awardUnitXp(u, 140, st.relicIds);
           nextUnits[id] = { ...unit, currentHp: unit.maxHp };
         }
         set({
           units: nextUnits,
-          toastMessage: '英灵赐福：全军回复满血并获得 +65 经验值！',
+          toastMessage: '英灵赐福：全军回复满血并获得 +140 经验值！',
         });
         get().leaveNonCombatNode();
       },
@@ -944,26 +994,50 @@ export const useGameStore = create<GameState>()(
       },
 
       // -------------------- Roster & 3x3 Squad Management --------------------
-      createNewSquad: () => {
+      createNewSquad: (leaderUnitId) => {
         const st = get();
         if (st.squads.length >= MAX_PLAYER_SQUADS) {
           set({ toastMessage: `最多同时编组 ${MAX_PLAYER_SQUADS} 支远征小队。` });
           return;
         }
-        const cost = 65;
-        if (st.gold < cost) {
-          set({ toastMessage: `组建新小队需要 ${cost} 金币。` });
+        const assignedIds = new Set(st.squads.flatMap((s) => s.unitIds));
+        const reserveUnits = Object.values(st.units).filter((u) => !assignedIds.has(u.id));
+
+        const chosenLeader = leaderUnitId
+          ? st.units[leaderUnitId]
+          : [...reserveUnits].sort(
+              (a, b) => computeUnitStats(b, st.relicIds).leadership - computeUnitStats(a, st.relicIds).leadership
+            )[0];
+
+        if (!chosenLeader) {
+          set({
+            toastMessage: '新建小队免费，但需先有未编队的预备成员担任队长（可先从现小队移出一名成员）。',
+          });
           return;
         }
+        if (assignedIds.has(chosenLeader.id)) {
+          set({ toastMessage: `${chosenLeader.name} 已在其它小队中，请先将其移出再任命为新队长。` });
+          return;
+        }
+
+        const cls = classRegistry.get(chosenLeader.classId);
+        const startCol: GridCol =
+          cls && (cls.role === 'ranged' || cls.role === 'arcane' || cls.role === 'support') ? 0 : 2;
+        const nextUnits: Record<string, UnitInstance> = {
+          ...st.units,
+          [chosenLeader.id]: { ...chosenLeader, row: 1, col: startCol },
+        };
+
         const idx = st.squads.length + 1;
         const bannerColors = ['#1e3a5f', '#2c4c3b', '#4c2c52', '#5c3d1e', '#3b242c', '#1f3f4a'];
+        const leaderLead = computeUnitStats(chosenLeader, st.relicIds).leadership;
         const newSquad: Squad = {
           id: `psquad_${Date.now().toString(36)}`,
-          name: `铁誓第${idx}战团`,
+          name: `${chosenLeader.name}战团`,
           faction: 'player',
-          leaderUnitId: '',
-          unitIds: [],
-          maxLeadership: 55,
+          leaderUnitId: chosenLeader.id,
+          unitIds: [chosenLeader.id],
+          maxLeadership: leaderLead,
           mapX: 1,
           mapY: 2,
           hasMoved: false,
@@ -973,9 +1047,30 @@ export const useGameStore = create<GameState>()(
         };
         soundEngine.playSfx('click');
         set({
-          gold: st.gold - cost,
+          units: nextUnits,
           squads: [...st.squads, newSquad],
-          toastMessage: `已组建【${newSquad.name}】！`,
+          toastMessage: `已免费组建【${newSquad.name}】！队长 ${chosenLeader.name} 自动享有全局统御 +${st.globalLeadershipBonus ?? 0}。`,
+        });
+      },
+
+      disbandSquad: (squadId) => {
+        const st = get();
+        if (st.squads.length <= 1) {
+          set({ toastMessage: '至少需要保留 1 支远征小队。' });
+          return;
+        }
+        const target = st.squads.find((s) => s.id === squadId);
+        if (!target) return;
+        const nextUnits = { ...st.units };
+        for (const uid of target.unitIds) {
+          if (nextUnits[uid]) {
+            nextUnits[uid] = { ...nextUnits[uid], row: undefined, col: undefined };
+          }
+        }
+        set({
+          units: nextUnits,
+          squads: st.squads.filter((s) => s.id !== squadId),
+          toastMessage: `已解散【${target.name}】，成员已返回预备营。`,
         });
       },
 
@@ -985,7 +1080,15 @@ export const useGameStore = create<GameState>()(
         const unit = st.units[unitId];
         if (!squad || !unit) return;
 
-        const check = canPlaceUnitInSquad(squad, unit, row, col, st.units, st.relicIds);
+        const check = canPlaceUnitInSquad(
+          squad,
+          unit,
+          row,
+          col,
+          st.units,
+          st.globalLeadershipBonus ?? 0,
+          st.relicIds
+        );
         if (!check.ok) {
           set({ toastMessage: check.reason ?? '无法编入该位置' });
           return;
@@ -1031,7 +1134,24 @@ export const useGameStore = create<GameState>()(
           return sq;
         });
 
-        set({ units: nextUnits, squads: nextSquads });
+        const updatedSquad = nextSquads.find((s) => s.id === squadId);
+        const leadSt = updatedSquad
+          ? getSquadLeadershipStatus(
+              updatedSquad,
+              nextUnits,
+              st.globalLeadershipBonus ?? 0,
+              st.relicIds
+            )
+          : null;
+        set({
+          units: nextUnits,
+          squads: nextSquads,
+          ...(leadSt && leadSt.overcap > 0
+            ? {
+                toastMessage: `警告：【${updatedSquad!.name}】统御超载 +${leadSt.overcap}，全队战斗属性暂时 -${leadSt.penaltyPct}%！`,
+              }
+            : {}),
+        });
       },
 
       removeUnitFromSquad: (squadId, unitId) => {
@@ -1052,7 +1172,24 @@ export const useGameStore = create<GameState>()(
             leaderUnitId: sq.leaderUnitId === unitId ? filtered[0] ?? '' : sq.leaderUnitId,
           };
         });
-        set({ units: nextUnits, squads: nextSquads });
+        const updatedSquad = nextSquads.find((s) => s.id === squadId);
+        const leadSt = updatedSquad
+          ? getSquadLeadershipStatus(
+              updatedSquad,
+              nextUnits,
+              st.globalLeadershipBonus ?? 0,
+              st.relicIds
+            )
+          : null;
+        set({
+          units: nextUnits,
+          squads: nextSquads,
+          ...(leadSt && leadSt.overcap > 0
+            ? {
+                toastMessage: `警告：【${updatedSquad!.name}】统御超载 +${leadSt.overcap}，全队战斗属性暂时 -${leadSt.penaltyPct}%！`,
+              }
+            : {}),
+        });
       },
 
       setSquadLeader: (squadId, unitId) => {
@@ -1207,6 +1344,7 @@ export const useGameStore = create<GameState>()(
           defenderSquad: defender,
           unitsById: allUnits,
           playerRelicIds: st.relicIds,
+          globalLeadershipBonus: st.globalLeadershipBonus ?? 0,
           attackerTerrain: atkTerrain,
           defenderTerrain: defTerrain,
           backgroundId: bgId,
@@ -1312,6 +1450,44 @@ export const useGameStore = create<GameState>()(
             }
           }
 
+          // 前 4 次战斗胜利：固定为剩余 4 位主角团成员依次携专属重逢剧情登场！
+          let nextJoinStep = st.protagonistJoinStep ?? 0;
+          if (nextJoinStep < PROTAGONIST_REUNION_STORIES.length) {
+            const storySpec = PROTAGONIST_REUNION_STORIES[nextJoinStep];
+            const heroSpec = DEFAULT_STARTER_HEROES.find((h) => h.id === storySpec.heroId);
+            if (heroSpec && !nextPlayerUnits[heroSpec.id]) {
+              const existingLevels = Object.values(nextPlayerUnits)
+                .filter((u) => (classRegistry.get(u.classId)?.tier ?? 1) === 1)
+                .map((u) => u.level);
+              const avgLv =
+                existingLevels.length > 0
+                  ? Math.max(
+                      1,
+                      Math.min(
+                        20,
+                        Math.round(
+                          existingLevels.reduce((a, b) => a + b, 0) / existingLevels.length
+                        )
+                      )
+                    )
+                  : 1;
+              const reunionHero = buildProtagonistUnit(
+                heroSpec,
+                avgLv,
+                (st.runSeed + nextJoinStep + 10) % 28,
+                st.permanentMods
+              );
+              reward.recruitChoices = [reunionHero];
+              reward.protagonistReunion = {
+                title: storySpec.title,
+                subtitle: storySpec.subtitle,
+                beats: storySpec.beats,
+                unitId: reunionHero.id,
+              };
+              nextJoinStep += 1;
+            }
+          }
+
           reward.gold = Math.round(reward.gold * (1 + goldBonusPct / 100));
 
           soundEngine.playSfx('victory');
@@ -1322,6 +1498,7 @@ export const useGameStore = create<GameState>()(
             activeBattleResult: null,
             pendingEnemyTurn: null,
             gold: st.gold + reward.gold,
+            protagonistJoinStep: nextJoinStep,
             victoryReward: reward,
             screen: 'victory_reward',
           });
@@ -1458,6 +1635,8 @@ export const useGameStore = create<GameState>()(
           act: st.act,
           gold: st.gold,
           relicIds: st.relicIds,
+          globalLeadershipBonus: st.globalLeadershipBonus ?? 0,
+          protagonistJoinStep: st.protagonistJoinStep ?? 0,
           units: st.units,
           squads: st.squads,
           campaignMap: st.campaignMap,
@@ -1476,6 +1655,8 @@ export const useGameStore = create<GameState>()(
             act: data.act ?? 1,
             gold: data.gold ?? 100,
             relicIds: data.relicIds ?? [],
+            globalLeadershipBonus: data.globalLeadershipBonus ?? 0,
+            protagonistJoinStep: data.protagonistJoinStep ?? 4,
             units: data.units,
             squads: data.squads,
             campaignMap: data.campaignMap,
@@ -1502,6 +1683,8 @@ export const useGameStore = create<GameState>()(
         act: state.act,
         gold: state.gold,
         relicIds: state.relicIds,
+        globalLeadershipBonus: state.globalLeadershipBonus,
+        protagonistJoinStep: state.protagonistJoinStep,
         units: state.units,
         squads: state.squads,
         campaignMap: state.campaignMap,

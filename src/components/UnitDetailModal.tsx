@@ -147,9 +147,15 @@ export const UnitDetailModal: React.FC<UnitDetailModalProps> = ({
             </div>
 
             <div className="w-full mt-3 panel-stone rounded p-3 text-xs space-y-1.5">
+              <div className="flex justify-between text-[#86efac] font-semibold">
+                <span>队长统御力</span>
+                <span>{stats.leadership}</span>
+              </div>
               <div className="flex justify-between text-[#d4af37] font-semibold">
-                <span>统御消耗</span>
-                <span>{cls.leadershipCost}</span>
+                <span>编队占用（队长半价）</span>
+                <span>
+                  {cls.leadershipCost}（队长 {Math.floor(cls.leadershipCost * 0.5)}）
+                </span>
               </div>
               <div className="flex justify-between text-[#c8baa0]">
                 <span>机动力 / 射程</span>
@@ -246,6 +252,11 @@ export const UnitDetailModal: React.FC<UnitDetailModalProps> = ({
                     <span className="px-2 py-0.5 text-xs rounded bg-[#3a2d1d] border border-[#c8a45c]/50 text-[#f3d286]">
                       {cls.name} · {cls.heraldry.romanTier}阶
                     </span>
+                    {unit.isProtagonist && (
+                      <span className="px-2 py-0.5 text-[10px] rounded bg-[#4a3514] border border-[#fbbf24]/60 text-[#fde047] font-bold">
+                        ★ 铁誓主角团
+                      </span>
+                    )}
                     {cls.enemyOnly && (
                       <span className="px-2 py-0.5 text-[10px] rounded bg-[#5c1919] text-[#fca5a5]">
                         敌方专属 · 不可转职
@@ -292,7 +303,7 @@ export const UnitDetailModal: React.FC<UnitDetailModalProps> = ({
                 { label: '闪避 EVA', val: `${stats.eva}%`, color: 'text-[#a3e635]' },
                 { label: '主动 AP', val: stats.ap, color: 'text-[#f59e0b]' },
                 { label: '被动 PP', val: stats.pp, color: 'text-[#38bdf8]' },
-                { label: '兵种标签', val: cls.tags.slice(0, 2).join('/'), color: 'text-[#a8997e]' },
+                { label: '统御 LEAD', val: stats.leadership, color: 'text-[#86efac]' },
               ].map((s) => (
                 <div key={s.label} className="panel-stone rounded px-2.5 py-2 text-center">
                   <div className="text-[10px] text-[#9b8d75]">{s.label}</div>

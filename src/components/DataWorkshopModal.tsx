@@ -85,6 +85,7 @@ const STAT_KEYS: Array<{ key: keyof BaseStats; label: string }> = [
   { key: 'def', label: '物防 DEF' },
   { key: 'res', label: '魔抗 RES' },
   { key: 'spd', label: '速度 SPD' },
+  { key: 'leadership', label: '统御 LEAD' },
   { key: 'crit', label: '暴击%' },
   { key: 'acc', label: '命中%' },
   { key: 'eva', label: '闪避%' },
@@ -136,8 +137,8 @@ function createBlankClass(): ClassDef {
     tier: 1,
     role: 'striker',
     tags: ['infantry'],
-    leadershipCost: 12,
-    recruitCost: 60,
+    leadershipCost: 8,
+    recruitCost: 42,
     promoteCost: 75,
     moveRange: 5,
     attackRange: { min: 1, max: 1 },
@@ -148,13 +149,14 @@ function createBlankClass(): ClassDef {
       def: 24,
       res: 18,
       spd: 24,
+      leadership: 14,
       crit: 14,
       acc: 90,
       eva: 12,
       ap: 1,
       pp: 2,
     },
-    growth: { maxHp: 12, atk: 4, mag: 1.5, def: 2.8, res: 2, spd: 2.2 },
+    growth: { maxHp: 3.4, atk: 1.1, mag: 0.4, def: 0.8, res: 0.6, spd: 0.6, leadership: 0.85 },
     maxSkillSlots: 3,
     defaultSkills: ['oath_slash', 'riposte_counter'],
     promotionTargets: [],
@@ -552,6 +554,8 @@ export const DataWorkshopModal: React.FC = () => {
                     <option value="2">第 2 幕</option>
                     <option value="3">第 3 幕</option>
                     <option value="4">第 4 幕</option>
+                    <option value="5">第 5 幕</option>
+                    <option value="6">第 6 幕</option>
                   </select>
                 </div>
                 <div>
@@ -753,7 +757,7 @@ export const DataWorkshopModal: React.FC = () => {
                       <input
                         type="number"
                         min={1}
-                        max={12}
+                        max={20}
                         value={newUnitLevel}
                         onChange={(e) => setNewUnitLevel(Math.max(1, Number(e.target.value) || 1))}
                         className="w-11 bg-black/50 border border-[#8e7447]/40 rounded px-1 py-1 text-center text-[10px]"
@@ -940,7 +944,7 @@ export const DataWorkshopModal: React.FC = () => {
                   <input
                     type="number"
                     min={1}
-                    max={12}
+                    max={20}
                     value={heroDraft.level}
                     onChange={(e) =>
                       setHeroDraft({ ...heroDraft, level: Math.max(1, Number(e.target.value) || 1) })
@@ -1105,9 +1109,9 @@ export const DataWorkshopModal: React.FC = () => {
                     }
                     className="w-full mt-0.5 bg-[#171310] border border-[#8e7447]/40 rounded px-2 py-1"
                   >
-                    <option value={1}>1 阶（最高 Lv.5）</option>
-                    <option value={2}>2 阶（最高 Lv.8）</option>
-                    <option value={3}>3 阶（最高 Lv.12）</option>
+                    <option value={1}>1 阶（最高 Lv.20）</option>
+                    <option value={2}>2 阶（最高 Lv.20）</option>
+                    <option value={3}>3 阶（最高 Lv.20）</option>
                   </select>
                 </div>
                 <div>

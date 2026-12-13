@@ -103,6 +103,7 @@ export function createUnitInstance(
     col?: GridCol;
     seedIndex?: number;
     bonusStats?: Partial<BaseStats>;
+    isProtagonist?: boolean;
   }
 ): UnitInstance {
   const cls = classRegistry.getOrThrow(classId);
@@ -130,12 +131,25 @@ export function createUnitInstance(
     skillIds: [...cls.defaultSkills],
     bonusStats: options?.bonusStats ? { ...options.bonusStats } : undefined,
     promotionHistory: [],
+    isProtagonist: options?.isProtagonist,
   };
 
   const stats = computeUnitStats(temp);
   temp.maxHp = stats.maxHp;
   temp.currentHp = stats.maxHp;
   return temp;
+}
+
+/**
+ * 单位占用的统御消耗：担任小队队长时仅占 50% 统御（向下取整）
+ */
+export function getUnitLeadershipCost(
+  unit: UnitInstance,
+  isLeader = false
+): number {
+  const cls = classRegistry.get(unit.classId);
+  const base = cls?.leadershipCost ?? 8;
+  return isLeader ? Math.floor(base * 0.5) : base;
 }
 
 export function getSquadLeadershipUsed(
@@ -146,21 +160,55 @@ export function getSquadLeadershipUsed(
   for (const uid of squad.unitIds) {
     const u = unitsById[uid];
     if (!u) continue;
-    const cls = classRegistry.get(u.classId);
-    total += cls?.leadershipCost ?? 10;
+    total += getUnitLeadershipCost(u, uid === squad.leaderUnitId);
   }
   return total;
 }
 
+/**
+ * 小队有效统御上限：
+ * 玩家方 = 队长当前统御属性 + 全局统御奖励(globalLeadershipBonus) + 遗物统御加成
+ * 敌方 = 预设 squad.maxLeadership
+ */
 export function getEffectiveMaxLeadership(
   squad: Squad,
-  relicIds: readonly string[]
+  unitsById: Record<string, UnitInstance>,
+  globalLeadershipBonus = 0,
+  relicIds: readonly string[] = []
 ): number {
-  let bonus = 0;
-  for (const rId of relicIds) {
-    bonus += relicRegistry.get(rId)?.modifiers.leadershipBonus ?? 0;
+  if (squad.faction === 'enemy') {
+    return squad.maxLeadership;
   }
-  return squad.maxLeadership + bonus;
+  const leader =
+    unitsById[squad.leaderUnitId] ??
+    (squad.unitIds.length > 0 ? unitsById[squad.unitIds[0]] : undefined);
+  const leaderLeadership = leader ? computeUnitStats(leader, relicIds).leadership : 14;
+  let relicBonus = 0;
+  for (const rId of relicIds) {
+    relicBonus += relicRegistry.get(rId)?.modifiers.leadershipBonus ?? 0;
+  }
+  return Math.max(8, leaderLeadership + globalLeadershipBonus + relicBonus);
+}
+
+export interface SquadLeadershipStatus {
+  used: number;
+  max: number;
+  overcap: number;
+  /** 超载惩罚百分比：每超出 1 点统御，全队攻/魔/防/抗/速/闪 -2%（上限 -50%） */
+  penaltyPct: number;
+}
+
+export function getSquadLeadershipStatus(
+  squad: Squad,
+  unitsById: Record<string, UnitInstance>,
+  globalLeadershipBonus = 0,
+  relicIds: readonly string[] = []
+): SquadLeadershipStatus {
+  const used = getSquadLeadershipUsed(squad, unitsById);
+  const max = getEffectiveMaxLeadership(squad, unitsById, globalLeadershipBonus, relicIds);
+  const overcap = squad.faction === 'player' ? Math.max(0, used - max) : 0;
+  const penaltyPct = Math.min(50, overcap * 2);
+  return { used, max, overcap, penaltyPct };
 }
 
 export interface SquadMobilityDetails {
@@ -401,8 +449,8 @@ export function canPromoteUnit(
 
 /**
  * 体系化三阶转职进阶：
- * 1. 必须达到当前阶位满级（1阶 Lv.5 -> 2阶；2阶 Lv.8 -> 3阶）。
- * 2. 完整保留进阶前通过升级积累的全部成长属性与 bonusStats，并叠加高阶职业基础优势。
+ * 1. 必须达到当前阶位满级（1阶 Lv.20 -> 2阶；2阶 Lv.20 -> 3阶）。
+ * 2. 完整保留进阶前通过升级积累的全部成长属性（含统御力）与 bonusStats，并叠加高阶职业基础优势。
  * 3. 等级重置为 Lv.1、经验清零，从而在新阶位按更高成长率重新升级成长！
  */
 export function promoteUnit(
@@ -433,6 +481,7 @@ export function promoteUnit(
     'def',
     'res',
     'spd',
+    'leadership',
     'crit',
     'acc',
     'eva',
@@ -468,22 +517,14 @@ export function canPlaceUnitInSquad(
   row: GridRow,
   col: GridCol,
   unitsById: Record<string, UnitInstance>,
-  relicIds: readonly string[]
-): { ok: boolean; reason?: string } {
+  globalLeadershipBonus = 0,
+  relicIds: readonly string[] = []
+): { ok: boolean; reason?: string; willOvercap?: boolean; overcapAmount?: number; penaltyPct?: number } {
   const alreadyInSquad = squad.unitIds.includes(unit.id);
-  const cls = classRegistry.getOrThrow(unit.classId);
 
   if (!alreadyInSquad) {
     if (squad.unitIds.length >= 9) {
       return { ok: false, reason: '小队已满（最多 9 名成员）' };
-    }
-    const used = getSquadLeadershipUsed(squad, unitsById);
-    const maxL = getEffectiveMaxLeadership(squad, relicIds);
-    if (used + cls.leadershipCost > maxL) {
-      return {
-        ok: false,
-        reason: `统御值不足（需 ${cls.leadershipCost}，剩余 ${maxL - used}）`,
-      };
     }
   }
 
@@ -495,5 +536,18 @@ export function canPlaceUnitInSquad(
     return { ok: false, reason: '该格位已被其他成员占用' };
   }
 
-  return { ok: true };
+  const used = getSquadLeadershipUsed(squad, unitsById);
+  const addedCost = alreadyInSquad
+    ? 0
+    : getUnitLeadershipCost(unit, squad.unitIds.length === 0);
+  const maxL = getEffectiveMaxLeadership(squad, unitsById, globalLeadershipBonus, relicIds);
+  const overcapAmount = Math.max(0, used + addedCost - maxL);
+  const penaltyPct = Math.min(50, overcapAmount * 2);
+
+  return {
+    ok: true,
+    willOvercap: overcapAmount > 0,
+    overcapAmount,
+    penaltyPct,
+  };
 }

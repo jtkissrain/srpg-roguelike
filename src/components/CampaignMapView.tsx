@@ -69,6 +69,7 @@ export const CampaignMapView: React.FC = () => {
   const difficulty = useGameStore((s) => s.difficulty);
   const audioMuted = useGameStore((s) => s.audioMuted);
   const gold = useGameStore((s) => s.gold);
+  const globalLeadershipBonus = useGameStore((s) => s.globalLeadershipBonus ?? 0);
   const relicIds = useGameStore((s) => s.relicIds);
   const squads = useGameStore((s) => s.squads);
   const units = useGameStore((s) => s.units);
@@ -76,6 +77,7 @@ export const CampaignMapView: React.FC = () => {
 
   const enterCampaignNode = useGameStore((s) => s.enterCampaignNode);
   const setAudioConfig = useGameStore((s) => s.setAudioConfig);
+  const setShowPrologueModal = useGameStore((s) => s.setShowPrologueModal);
   const setShowBarracks = useGameStore((s) => s.setShowBarracks);
   const setShowCodex = useGameStore((s) => s.setShowCodex);
   const setShowStageEditor = useGameStore((s) => s.setShowStageEditor);
@@ -144,7 +146,13 @@ export const CampaignMapView: React.FC = () => {
         </div>
 
         {/* Right Controls */}
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2">
+          <div
+            className="hidden md:flex panel-stone px-3 py-2 rounded items-center gap-1.5 text-xs font-semibold text-[#38bdf8]"
+            title="全局统御奖励：自动叠加在所有现有与未来新建的小队上限上"
+          >
+            <span>全局统御 +{globalLeadershipBonus}</span>
+          </div>
           <div className="panel-stone px-3.5 py-2 rounded flex items-center gap-2 text-sm font-bold text-[#fbbf24]">
             <Coins className="w-4 h-4" />
             <span>{gold} G</span>
@@ -155,6 +163,13 @@ export const CampaignMapView: React.FC = () => {
           >
             <Users className="w-4 h-4" />
             <span>编队整备 ({squads.length}队 / {Object.keys(units).length}人)</span>
+          </button>
+          <button
+            onClick={() => setShowPrologueModal(true)}
+            className="btn-iron px-2.5 py-2 rounded text-xs font-semibold cursor-pointer"
+            title="重温序章剧情"
+          >
+            序章
           </button>
           <button
             onClick={() => setAudioConfig({ audioMuted: !audioMuted })}

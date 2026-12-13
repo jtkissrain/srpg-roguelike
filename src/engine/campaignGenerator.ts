@@ -77,22 +77,31 @@ export const DIFFICULTY_CONFIGS: Record<DifficultyLevel, DifficultyConfig> = {
   },
 };
 
-export const TOTAL_CAMPAIGN_ACTS = 4;
+export const TOTAL_CAMPAIGN_ACTS = 6;
 
 const ACT_NAMES: Record<number, string> = {
   1: '第一幕 · 灰烬边境',
   2: '第二幕 · 枯骨荒原',
   3: '第三幕 · 铁誓古堡',
   4: '第四幕 · 血月圣城',
+  5: '第五幕 · 日蚀深渊',
+  6: '第六幕 · 终末王座',
 };
 
 const NODE_TITLES: Record<CampaignNodeType, string[]> = {
   skirmish: ['前哨伏击战', '残垣遭遇战', '古道截击', '焦土防线', '黑松林冲突', '石桥阻击战', '山隘巡逻队'],
-  elite: ['铁骑精锐营', '诅咒骑士团', '猩红督战队', '堡垒守卫军', '黑曜斩首营'],
+  elite: ['铁骑精锐营', '诅咒骑士团', '猩红督战队', '堡垒守卫军', '黑曜斩首营', '日蚀亲卫队'],
   camp: ['荒野篝火营地', '废弃哨塔休整', '圣骑士补给站'],
   merchant: ['行商黑市马车', '佣兵酒馆商会', '铁匠行会营帐'],
   shrine: ['古老铁誓祭坛', '无名英灵圣龛', '日蚀祷告碑'],
-  boss: ['灰烬关隘要塞', '白骨大领主陵寝', '铁誓古堡执政庭', '血月大教堂终末审判'],
+  boss: [
+    '灰烬关隘要塞',
+    '白骨陵寝封门',
+    '铁誓古堡执政庭',
+    '血月大教堂圣坛',
+    '日蚀深渊裂口',
+    '终末血月王座',
+  ],
 };
 
 export function generateCampaignAct(act: number, baseSeed: number): CampaignActMap {
@@ -241,8 +250,19 @@ function applyDifficultyScalingToEnemyUnit(
   act: number
 ): UnitInstance {
   const cfg = DIFFICULTY_CONFIGS[difficulty];
-  // Smooth 4-Act buffer: Act 1 gentle -> Act 4 full strength
-  const actFactor = act === 1 ? 0.92 : act === 2 ? 0.96 : act === 3 ? 1.0 : 1.04;
+  // Smooth 6-Act buffer: Act 1 gentle (4-hero opening) -> Act 6 climax
+  const actFactor =
+    act === 1
+      ? 0.84
+      : act === 2
+      ? 0.91
+      : act === 3
+      ? 0.96
+      : act === 4
+      ? 1.0
+      : act === 5
+      ? 1.04
+      : 1.08;
   const mult = cfg.enemyStatMult * actFactor;
 
   if (Math.abs(mult - 1) < 0.01) return unit;
@@ -484,28 +504,29 @@ export function generateTacticalEncounter(
     tiles[fortY][fortX].terrain = 'fort';
   }
 
-  // 4-Act Strict Tier Ceiling aligned with Player 3-Tier Promotion Pacing:
-  // - Act 1: Tier 1 (Standard); Hardcore/Nightmare unlock Tier 2 only at Layer 4+ / Boss
-  // - Act 2: Tier 1 early -> Tier 2 mid/late (matching player Tier-2 growth)
-  // - Act 3: Tier 2 (Standard/Hardcore); Tier 3 only on Nightmare Boss
-  // - Act 4 (Final Act): Tier 2-3 climax (matching player Tier-3 apex squads!)
-  const maxTier =
-    node.act >= 4
-      ? node.type === 'boss' || node.type === 'elite' || node.layer >= 3 || difficulty !== 'standard'
+  // 6-Act Strict Tier Ceiling aligned with 20-Level 3-Tier Promotion Pacing:
+  // - Act 1-2: Tier 1 (players build 7-8 unit Tier-1 squads!)
+  // - Act 3: Tier 1 Lv.14-19 -> Tier 2 only at Act 3 Boss (or Nightmare L4+)
+  // - Act 4: Tier 2 Lv.2-10 (matching players reaching ~T2 Lv.10-12 "2阶半")
+  // - Act 5: Tier 2 Lv.11-18 -> Tier 3 at Act 5 Boss
+  // - Act 6: Tier 2-3 climax (matching player Tier-3 apex squads!)
+  const maxTier: 1 | 2 | 3 =
+    node.act >= 6
+      ? 3
+      : node.act === 5
+      ? node.type === 'boss' || (difficulty === 'nightmare' && node.layer >= 4)
         ? 3
         : 2
-      : node.act === 3
-      ? difficulty === 'nightmare' && node.type === 'boss'
-        ? 3
-        : 2
-      : node.act === 2
-      ? difficulty === 'standard' && node.layer <= 1 && node.type === 'skirmish'
-        ? 1
-        : 2
-      : difficulty === 'standard'
-      ? 1
-      : node.layer >= 4 || node.type === 'boss'
+      : node.act === 4
       ? 2
+      : node.act === 3
+      ? node.type === 'boss' || (difficulty !== 'standard' && node.layer >= 4)
+        ? 2
+        : 1
+      : node.act === 2
+      ? difficulty === 'nightmare' && node.type === 'boss'
+        ? 2
+        : 1
       : 1;
 
   // Prefer enemy-exclusive classes (75%) + occasional shared classes (25%, using dedicated enemy PNGs!)
@@ -531,7 +552,7 @@ export function generateTacticalEncounter(
     return rng.pick(pools.all.length > 0 ? pools.all : allClasses);
   };
 
-  // Smooth 4-Act Squad Count Scaling
+  // Smooth 6-Act Squad Count Scaling
   const nightmareBonusSquad = difficulty === 'nightmare' ? 1 : 0;
   const squadCount =
     (node.type === 'boss'
@@ -545,30 +566,36 @@ export function generateTacticalEncounter(
       : node.act === 1
       ? 2
       : node.act === 2
-      ? node.layer >= 3
+      ? node.layer >= 4
         ? 3
         : 2
-      : node.act === 3
+      : node.act <= 4
       ? 3
       : node.layer >= 3
       ? 4
       : 3) + nightmareBonusSquad;
 
-  // Smooth 4-Act Enemy Level Scaling
+  // Smooth 6-Act Enemy Level Scaling (20-Level Tier System!)
+  // Act 1: T1 Lv.1-7 | Act 2: T1 Lv.8-14 | Act 3: T1 Lv.14-19 (Boss T2 Lv.2)
+  // Act 4: T2 Lv.2-10 | Act 5: T2 Lv.11-18 (Boss T3 Lv.2) | Act 6: T3 Lv.5-14
   const baseLevel =
     node.act === 1
+      ? Math.min(7, 1 + node.layer + (node.type === 'boss' ? 1 : 0))
+      : node.act === 2
+      ? Math.min(15, 7 + node.layer + (node.type === 'elite' ? 1 : 0))
+      : node.act === 3
       ? node.type === 'boss'
         ? 2
-        : node.layer >= 3
+        : Math.min(19, 13 + node.layer)
+      : node.act === 4
+      ? Math.min(11, 2 + Math.floor(node.layer * 1.3) + (node.type === 'boss' ? 1 : 0))
+      : node.act === 5
+      ? node.type === 'boss'
         ? 2
-        : 1
-      : node.act === 2
-      ? 2 + Math.floor(node.layer / 3) + (node.type === 'boss' ? 1 : 0)
-      : node.act === 3
-      ? 3 + Math.floor(node.layer / 2) + (node.type === 'boss' ? 1 : 0)
-      : 5 + Math.floor(node.layer / 2) + (node.type === 'boss' ? 2 : node.type === 'elite' ? 1 : 0);
+        : Math.min(19, 11 + Math.floor(node.layer * 1.3))
+      : Math.min(16, 4 + Math.floor(node.layer * 1.5) + (node.type === 'boss' ? 2 : 0));
 
-  const enemyLevel = Math.max(1, baseLevel + cfg.levelOffset);
+  const enemyLevel = Math.max(1, Math.min(20, baseLevel + cfg.levelOffset));
 
   const enemySquads: Squad[] = [];
   const enemyUnits: Record<string, UnitInstance> = {};
@@ -587,27 +614,26 @@ export function generateTacticalEncounter(
   for (let s = 0; s < squadCount; s++) {
     const isBossSquad = node.type === 'boss' && s === 0;
 
-    // Smooth Unit Count per Squad:
-    // Act 1 Layer 0: 2 units per squad (total 4 enemies vs player's 7 units!)
-    // Act 1 Layer 1-2: 2-3 units per squad (total 5-6 enemies)
-    // Act 1 Layer 3+: 3 units per squad
+    // Smooth Unit Count per Squad (Act 1 accounts for 4-hero opening scaling into 7-8 T1 squads!)
     let unitCount: number;
     if (isBossSquad) {
-      unitCount = Math.min(6, 3 + node.act);
+      unitCount = Math.min(7, 3 + Math.ceil(node.act * 0.7));
     } else if (node.type === 'elite') {
       unitCount = Math.min(
-        6,
-        (node.act === 1 ? 3 : 3 + Math.floor(node.act / 2)) +
-          (difficulty === 'nightmare' ? 2 : difficulty === 'hardcore' ? 1 : 0)
+        7,
+        (node.act === 1 ? 3 : 3 + Math.floor(node.act * 0.65)) +
+          (difficulty === 'nightmare' ? 1 : 0)
       );
     } else if (node.act === 1) {
       unitCount =
-        (node.layer === 0 ? 2 : node.layer <= 2 ? (s === 0 ? 3 : 2) : 3) +
+        (node.layer === 0 ? 2 : node.layer <= 2 ? 2 : 3) +
         (difficulty === 'nightmare' ? 1 : 0);
     } else if (node.act === 2) {
       unitCount = Math.min(6, (node.layer <= 2 ? 3 : 4) + (difficulty === 'nightmare' ? 1 : 0));
+    } else if (node.act === 3) {
+      unitCount = Math.min(7, 4 + (s === 0 ? 1 : 0) + (difficulty === 'nightmare' ? 1 : 0));
     } else {
-      unitCount = Math.min(6, 4 + (s === 0 ? 1 : 0) + (difficulty === 'nightmare' ? 1 : 0));
+      unitCount = Math.min(7, 4 + Math.floor((node.act - 2) / 2) + (s === 0 ? 1 : 0) + (difficulty === 'nightmare' ? 1 : 0));
     }
 
     const sqUnits: UnitInstance[] = [];
@@ -786,21 +812,25 @@ function pickWeightedRelicIds(
 
   const isHigh = nodeType === 'elite' || nodeType === 'boss';
   const weights: Record<'common' | 'rare' | 'legendary', number> =
-    act >= 4
+    act >= 5
       ? isHigh
-        ? { common: 0, rare: 40, legendary: 60 }
-        : { common: 10, rare: 50, legendary: 40 }
+        ? { common: 0, rare: 35, legendary: 65 }
+        : { common: 5, rare: 45, legendary: 50 }
+      : act >= 4
+      ? isHigh
+        ? { common: 5, rare: 45, legendary: 50 }
+        : { common: 15, rare: 50, legendary: 35 }
       : act === 3
       ? isHigh
-        ? { common: 5, rare: 50, legendary: 45 }
-        : { common: 25, rare: 55, legendary: 20 }
+        ? { common: 10, rare: 55, legendary: 35 }
+        : { common: 30, rare: 55, legendary: 15 }
       : act === 2
       ? isHigh
-        ? { common: 15, rare: 60, legendary: 25 }
-        : { common: 45, rare: 45, legendary: 10 }
+        ? { common: 20, rare: 60, legendary: 20 }
+        : { common: 50, rare: 42, legendary: 8 }
       : isHigh
-      ? { common: 30, rare: 55, legendary: 15 }
-      : { common: 65, rare: 30, legendary: 5 };
+      ? { common: 35, rare: 55, legendary: 10 }
+      : { common: 70, rare: 25, legendary: 5 };
 
   const picked: string[] = [];
   const pool = [...avail];
@@ -840,21 +870,27 @@ export function generateVictoryReward(
       : 75 + node.act * 32);
   const gold = Math.round(baseGold * cfg.goldMult);
 
+  // Calibrated 6-Act XP Curve (20-Level Tiers):
+  // - Act 1..Act 3 pre-Boss (~12.5 battles) -> T1 Lv.20 (Promote to T2!)
+  // - Act 4 Boss (~5.5 battles as T2) -> T2 Lv.11-12 ("2阶半"!)
+  // - Act 5 pre-Boss (~9 battles as T2) -> T2 Lv.20 (Promote to T3!)
+  // - Act 6 climax -> T3 Lv.12-16
   const xpPerUnit =
-    (node.type === 'boss' ? 95 : node.type === 'elite' ? 75 : 55) + (node.act - 1) * 12;
+    (node.type === 'boss' ? 235 : node.type === 'elite' ? 195 : 160) + (node.act - 1) * 42;
 
-  // Recruit Tier Pacing aligned with 4-Act Player Promotion Timing:
-  // - Tier 2 recruits begin at Act 1 Layer 4+ / Act 1 Boss / Act 2 (or if player already reached Tier 2)
-  // - Tier 3 recruits begin at Act 3 Layer 4+ / Act 3 Boss / Act 4 (or if player already reached Tier 3)
+  // Recruit Tier Pacing aligned with 6-Act Player Promotion Timing:
+  // - Act 1-2 & Act 3 L0-L3: Tier 1 (build 7-8 unit Tier-1 squads!)
+  // - Act 3 L4+ / Act 3 Boss / Act 4 / Act 5 L0-L3: Tier 2 unlocked
+  // - Act 5 L4+ / Act 5 Boss / Act 6: Tier 3 unlocked
   const unlockTier3 =
     playerMaxTier >= 3 ||
-    node.act >= 4 ||
-    (node.act === 3 && (node.layer >= 4 || node.type === 'boss'));
+    node.act >= 6 ||
+    (node.act === 5 && (node.layer >= 4 || node.type === 'boss'));
   const unlockTier2 =
     unlockTier3 ||
     playerMaxTier >= 2 ||
-    node.act >= 2 ||
-    (node.act === 1 && (node.layer >= 4 || node.type === 'boss'));
+    node.act >= 4 ||
+    (node.act === 3 && (node.layer >= 4 || node.type === 'boss'));
 
   const playable = classRegistry.getAll().filter((c) => !c.enemyOnly);
   const t1 = playable.filter((c) => c.tier === 1);
@@ -873,7 +909,7 @@ export function generateVictoryReward(
 
   if (unlockTier3) {
     pickUnique(t3);
-    if (node.act >= 4 || node.type === 'boss') {
+    if (node.act >= 6 || node.type === 'boss') {
       pickUnique(t3);
     } else {
       pickUnique(t2);
@@ -881,12 +917,12 @@ export function generateVictoryReward(
     pickUnique(t2.length > 0 ? t2 : t3);
   } else if (unlockTier2) {
     pickUnique(t2);
-    if (node.act >= 2 || node.type === 'boss') {
+    if (node.act >= 4 || node.type === 'boss') {
       pickUnique(t2);
     } else {
       pickUnique(t1);
     }
-    pickUnique(node.act >= 3 ? t2 : t1);
+    pickUnique(node.act >= 5 ? t2 : t1);
   } else {
     for (let i = 0; i < 3; i++) pickUnique(t1);
   }
@@ -894,12 +930,10 @@ export function generateVictoryReward(
   const recruitChoices = pickedClasses.map((cls, i) => {
     const startLvl =
       cls.tier === 3
-        ? node.act >= 4
-          ? 2 + Math.floor(node.layer / 3)
-          : 1
+        ? Math.min(12, Math.max(1, (node.act - 5) * 4 + Math.floor(node.layer / 2)))
         : cls.tier === 2
-        ? Math.min(6, 1 + Math.max(0, node.act - 2) * 2 + Math.floor(node.layer / 3))
-        : Math.min(4, 1 + Math.floor(node.layer / 2));
+        ? Math.min(16, Math.max(1, (node.act - 3) * 6 + Math.floor(node.layer * 0.9)))
+        : Math.min(18, Math.max(1, (node.act - 1) * 6 + node.layer + 1));
     return createUnitInstance(cls.id, startLvl, {
       faction: 'player',
       seedIndex: rng.int(1, 200) + i,
@@ -933,8 +967,8 @@ export function generateShopOffers(
   const rng = new SeededRNG(seed + 888);
   const offers: ShopOffer[] = [];
 
-  const unlockTier3 = playerMaxTier >= 3 || act >= 4 || (act === 3 && layer >= 4);
-  const unlockTier2 = unlockTier3 || playerMaxTier >= 2 || act >= 2 || (act === 1 && layer >= 4);
+  const unlockTier3 = playerMaxTier >= 3 || act >= 6 || (act === 5 && layer >= 4);
+  const unlockTier2 = unlockTier3 || playerMaxTier >= 2 || act >= 4 || (act === 3 && layer >= 4);
 
   const playable = classRegistry.getAll().filter((c) => !c.enemyOnly);
   const t1 = playable.filter((c) => c.tier === 1);
@@ -953,13 +987,13 @@ export function generateShopOffers(
 
   if (unlockTier3) {
     pickUnique(t3);
-    pickUnique(act >= 4 ? t3 : t2);
+    pickUnique(act >= 6 ? t3 : t2);
     pickUnique(t2);
   } else if (unlockTier2) {
     pickUnique(t2);
-    if (act >= 2) pickUnique(t2);
+    if (act >= 4) pickUnique(t2);
     else pickUnique(t1);
-    pickUnique(act >= 3 ? t2 : t1);
+    pickUnique(act >= 5 ? t2 : t1);
   } else {
     for (let i = 0; i < 3; i++) pickUnique(t1);
   }
@@ -967,12 +1001,10 @@ export function generateShopOffers(
   pickedClasses.forEach((cls, idx) => {
     const startLvl =
       cls.tier === 3
-        ? act >= 4
-          ? 2
-          : 1
+        ? Math.min(12, Math.max(1, (act - 5) * 4 + Math.floor(layer / 2)))
         : cls.tier === 2
-        ? Math.min(5, 1 + Math.max(0, act - 2) * 2)
-        : Math.min(4, 1 + Math.floor(layer / 2));
+        ? Math.min(16, Math.max(1, (act - 3) * 6 + Math.floor(layer * 0.9)))
+        : Math.min(18, Math.max(1, (act - 1) * 6 + layer + 1));
     const unit = createUnitInstance(cls.id, startLvl, {
       faction: 'player',
       seedIndex: rng.int(1, 500) + idx,
@@ -980,7 +1012,7 @@ export function generateShopOffers(
     offers.push({
       id: `shop_unit_${idx}`,
       kind: 'unit',
-      price: cls.recruitCost + (act - 1) * 10,
+      price: cls.recruitCost + (act - 1) * 8,
       purchased: false,
       unit,
     });
@@ -1002,9 +1034,9 @@ export function generateShopOffers(
   offers.push({
     id: 'shop_leadership',
     kind: 'leadership',
-    price: 70 + (act - 1) * 10,
+    price: 65 + (act - 1) * 10,
     purchased: false,
-    leadershipAmount: 12,
+    leadershipAmount: 6,
   });
 
   return offers;

@@ -43,6 +43,7 @@ export interface BaseStats {
   def: number;
   res: number;
   spd: number;
+  leadership: number; // 队长统御力：担任队长时决定本小队基础统御上限
   crit: number; // 0-100
   acc: number;  // 0-100
   eva: number;  // 0-100
@@ -57,6 +58,7 @@ export interface StatGrowth {
   def: number;
   res: number;
   spd: number;
+  leadership: number;
 }
 
 export interface HeraldrySpec {
@@ -257,6 +259,8 @@ export interface UnitInstance {
   bonusStats?: Partial<BaseStats>;
   /** Career lineage of previous class IDs */
   promotionHistory?: string[];
+  /** True for the 8 core Iron Oath protagonists (higher stats & commander leadership) */
+  isProtagonist?: boolean;
 }
 
 export interface Squad {
@@ -572,6 +576,13 @@ export interface ShopOffer {
   leadershipAmount?: number;
 }
 
+export interface StoryBeat {
+  speakerName: string;
+  speakerTitle?: string;
+  classId?: string;
+  text: string;
+}
+
 export interface VictoryReward {
   gold: number;
   xpPerUnit: number;
@@ -580,4 +591,11 @@ export interface VictoryReward {
   claimedRecruit: boolean;
   claimedRelic: boolean;
   isActBoss: boolean;
+  /** Present on the first 4 victories when a core protagonist rejoins with bespoke story */
+  protagonistReunion?: {
+    title: string;
+    subtitle: string;
+    beats: StoryBeat[];
+    unitId: string;
+  };
 }
