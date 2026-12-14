@@ -1,28 +1,30 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ArrowLeft, ArrowRight, BookOpen, ScrollText, X } from 'lucide-react';
-import { PROLOGUE_STORY } from '../data/story/campaignStory';
 import { getPortraitDataUrlSync } from '../pixi/textureLoader';
 import { useGameStore } from '../store/gameStore';
 
-export const PrologueModal: React.FC = () => {
-  const setShowPrologueModal = useGameStore((s) => s.setShowPrologueModal);
+export const StoryDialogModal: React.FC = () => {
+  const dialog = useGameStore((s) => s.activeStoryDialog);
+  const closeStoryDialog = useGameStore((s) => s.closeStoryDialog);
   const [beatIdx, setBeatIdx] = useState(0);
 
-  const beats = PROLOGUE_STORY.beats;
+  useEffect(() => {
+    setBeatIdx(0);
+  }, [dialog?.id]);
+
+  if (!dialog) return null;
+
+  const beats = dialog.beats;
   const current = beats[beatIdx] ?? beats[0];
   const isLast = beatIdx >= beats.length - 1;
 
-  const handleClose = () => {
-    setShowPrologueModal(false);
-  };
-
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-[3px] p-4"
-      onClick={handleClose}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/82 backdrop-blur-[3px] p-4"
+      onClick={closeStoryDialog}
     >
       <div
-        className="panel-parchment rounded-lg w-[820px] max-w-[96vw] overflow-hidden shadow-2xl border border-[#d4af37]/50"
+        className="panel-parchment rounded-lg w-[840px] max-w-[96vw] overflow-hidden shadow-2xl border border-[#d4af37]/55"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Top Banner */}
@@ -31,22 +33,22 @@ export const PrologueModal: React.FC = () => {
             <ScrollText className="w-5 h-5 text-[#fbbf24]" />
             <div>
               <div className="text-[11px] uppercase tracking-[0.24em] text-[#d4af37] font-display">
-                PROLOGUE · IRON OATH CHRONICLE
+                IRON OATH CHRONICLE · {dialog.subtitle}
               </div>
-              <h2 className="text-xl font-bold text-[#f7ecd5]">{PROLOGUE_STORY.title}</h2>
+              <h2 className="text-xl font-bold text-[#f7ecd5]">{dialog.title}</h2>
             </div>
           </div>
           <button
-            onClick={handleClose}
+            onClick={closeStoryDialog}
             className="btn-iron px-3 py-1.5 rounded text-xs flex items-center gap-1 cursor-pointer"
           >
-            <span>跳过序章</span>
+            <span>跳过剧情</span>
             <X className="w-3.5 h-3.5" />
           </button>
         </div>
 
-        {/* Story Stage */}
-        <div className="p-6 md:p-8 min-h-[290px] flex flex-col md:flex-row items-center gap-6 bg-gradient-to-b from-[#17120e] to-[#0f0c0a]">
+        {/* Dialogue Stage */}
+        <div className="p-6 md:p-8 min-h-[275px] flex flex-col md:flex-row items-center gap-6 bg-gradient-to-b from-[#17120e] to-[#0f0c0a]">
           {current.classId ? (
             <div className="w-[156px] h-[234px] shrink-0 rounded-md overflow-hidden border border-[#d4af37]/45 bg-black/55 shadow-xl flex items-center justify-center">
               <img
@@ -58,8 +60,8 @@ export const PrologueModal: React.FC = () => {
           ) : (
             <div className="w-[156px] h-[234px] shrink-0 rounded-md border border-[#8e7447]/45 bg-[#1e1512] flex flex-col items-center justify-center text-center p-4">
               <BookOpen className="w-10 h-10 text-[#d4af37] mb-3 opacity-80" />
-              <div className="text-xs font-display tracking-widest text-[#d4af37]">BLOOD MOON</div>
-              <div className="text-[11px] text-[#a8997e] mt-1">{PROLOGUE_STORY.subtitle}</div>
+              <div className="text-xs font-display tracking-widest text-[#d4af37]">IRON OATH</div>
+              <div className="text-[11px] text-[#a8997e] mt-1">{dialog.subtitle}</div>
             </div>
           )}
 
@@ -76,10 +78,6 @@ export const PrologueModal: React.FC = () => {
               <p className="mt-4 text-base leading-8 text-[#efe4ce] tracking-wide">
                 {current.text}
               </p>
-            </div>
-
-            <div className="mt-6 pt-3 border-t border-[#b99b63]/20 text-xs text-[#a8997e]">
-              提示：开局由 <span className="text-[#fde68a] font-semibold">石明月、叶知秋、慕容雪、林清秋</span> 4 人分编 2 队突围；前 4 次战斗胜利将依次迎回失散的其余 4 位主角团同袍！
             </div>
           </div>
         </div>
@@ -114,10 +112,10 @@ export const PrologueModal: React.FC = () => {
             )}
             {isLast ? (
               <button
-                onClick={handleClose}
+                onClick={closeStoryDialog}
                 className="btn-gold px-6 py-2 rounded text-sm font-bold flex items-center gap-1.5 cursor-pointer"
               >
-                <span>拔剑出征</span>
+                <span>确认继续</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
             ) : (

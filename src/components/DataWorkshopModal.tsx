@@ -19,7 +19,6 @@ import {
 } from 'lucide-react';
 import type {
   BaseStats,
-  CampaignNodeType,
   ClassDef,
   CustomStageDef,
   CustomStageEnemySpec,
@@ -51,6 +50,10 @@ type BrushType =
   | 'B'
   | 'W'
   | 'M'
+  | 'V'
+  | 'K'
+  | 'S'
+  | 'I'
   | 'SPAWN'
   | 'ENEMY_POS';
 
@@ -61,21 +64,15 @@ const BRUSHES: Array<{ key: BrushType; label: string; color: string; short: stri
   { key: 'H', label: '高地', color: '#55493b', short: '高' },
   { key: 'U', label: '废墟', color: '#454143', short: '墟' },
   { key: 'C', label: '堡垒', color: '#7a6337', short: '堡' },
+  { key: 'V', label: '村庄', color: '#b47a28', short: '村' },
+  { key: 'K', label: '本阵', color: '#991b1b', short: '阵' },
   { key: 'B', label: '拱桥', color: '#745c40', short: '桥' },
+  { key: 'S', label: '沼泽', color: '#2a3d24', short: '沼' },
+  { key: 'I', label: '雪原', color: '#64748b', short: '雪' },
   { key: 'W', label: '河流', color: '#1a3345', short: '水' },
   { key: 'M', label: '绝壁', color: '#2a2628', short: '山' },
-  { key: 'SPAWN', label: '我方出生点', color: '#1d4ed8', short: '我' },
+  { key: 'SPAWN', label: '我方部署格', color: '#1d4ed8', short: '我' },
   { key: 'ENEMY_POS', label: '定位敌队', color: '#b91c1c', short: '敌' },
-];
-
-const LAYER_LABELS = [
-  { layer: 0, label: '第1层' },
-  { layer: 1, label: '第2层' },
-  { layer: 2, label: '第3层' },
-  { layer: 3, label: '第4层' },
-  { layer: 4, label: '第5层' },
-  { layer: 5, label: '第6层' },
-  { layer: 6, label: '第7层(Boss)' },
 ];
 
 const STAT_KEYS: Array<{ key: keyof BaseStats; label: string }> = [
@@ -99,12 +96,13 @@ function createBlankStage(): CustomStageDef {
     title: '自定义永久关卡',
     subtitle: '永久保存并可在后续所有远征中生效',
     act: 1,
-    layers: [1],
+    chapter: 1,
+    battleTypes: ['skirmish'],
     nodeTypes: ['skirmish'],
-    width: 10,
-    height: 8,
+    width: 16,
+    height: 12,
     objective: 'rout',
-    layout: Array.from({ length: 8 }, (_, y) => (y === 3 ? '.RRRRRRRR.' : '..........')),
+    layout: Array.from({ length: 12 }, (_, y) => (y === 5 ? '.RRRRRRRRRRRRRR.' : '................')),
     playerSpawns: [
       { x: 1, y: 2 },
       { x: 1, y: 4 },
@@ -538,24 +536,26 @@ export const DataWorkshopModal: React.FC = () => {
               </div>
               <div className="grid grid-cols-3 gap-2">
                 <div>
-                  <label className="text-[10px] text-[#a8997e]">生效幕数</label>
+                  <label className="text-[10px] text-[#a8997e]">生效章节</label>
                   <select
-                    value={stageDraft.act ?? ''}
-                    onChange={(e) =>
+                    value={stageDraft.chapter ?? stageDraft.act ?? ''}
+                    onChange={(e) => {
+                      const val = e.target.value ? Number(e.target.value) : undefined;
                       setStageDraft({
                         ...stageDraft,
-                        act: e.target.value ? Number(e.target.value) : undefined,
-                      })
-                    }
+                        chapter: val,
+                        act: val,
+                      });
+                    }}
                     className="w-full mt-0.5 bg-[#171310] border border-[#8e7447]/40 rounded px-2 py-1"
                   >
-                    <option value="">任意幕</option>
-                    <option value="1">第 1 幕</option>
-                    <option value="2">第 2 幕</option>
-                    <option value="3">第 3 幕</option>
-                    <option value="4">第 4 幕</option>
-                    <option value="5">第 5 幕</option>
-                    <option value="6">第 6 幕</option>
+                    <option value="">任意章</option>
+                    <option value="1">第 1 章</option>
+                    <option value="2">第 2 章</option>
+                    <option value="3">第 3 章</option>
+                    <option value="4">第 4 章</option>
+                    <option value="5">第 5 章</option>
+                    <option value="6">第 6 章</option>
                   </select>
                 </div>
                 <div>
@@ -563,11 +563,11 @@ export const DataWorkshopModal: React.FC = () => {
                   <div className="flex gap-1 mt-0.5">
                     <input
                       type="number"
-                      min={8}
-                      max={14}
+                      min={10}
+                      max={32}
                       value={stageDraft.width}
                       onChange={(e) => {
-                        const w = Math.max(8, Math.min(14, Number(e.target.value) || 10));
+                        const w = Math.max(10, Math.min(32, Number(e.target.value) || 16));
                         setStageDraft({
                           ...stageDraft,
                           width: w,
@@ -578,11 +578,11 @@ export const DataWorkshopModal: React.FC = () => {
                     />
                     <input
                       type="number"
-                      min={6}
-                      max={10}
+                      min={8}
+                      max={22}
                       value={stageDraft.height}
                       onChange={(e) => {
-                        const h = Math.max(6, Math.min(10, Number(e.target.value) || 8));
+                        const h = Math.max(8, Math.min(22, Number(e.target.value) || 12));
                         setStageDraft({
                           ...stageDraft,
                           height: h,
@@ -594,7 +594,7 @@ export const DataWorkshopModal: React.FC = () => {
                   </div>
                 </div>
                 <div>
-                  <label className="text-[10px] text-[#a8997e]">目标</label>
+                  <label className="text-[10px] text-[#a8997e]">胜利目标</label>
                   <select
                     value={stageDraft.objective}
                     onChange={(e) =>
@@ -606,68 +606,47 @@ export const DataWorkshopModal: React.FC = () => {
                     className="w-full mt-0.5 bg-[#171310] border border-[#8e7447]/40 rounded px-2 py-1"
                   >
                     <option value="rout">全歼敌军</option>
-                    <option value="defeat_boss">击破首领</option>
+                    <option value="defeat_boss">击破主帅</option>
+                    <option value="capture_stronghold">占领本阵</option>
+                    <option value="survive_turns">坚守回合</option>
                   </select>
                 </div>
               </div>
 
-              {/* Layers */}
+              {/* Battle Types (Fixed Story Campaign Pool) */}
               <div>
-                <label className="text-[10px] text-[#a8997e]">精准绑定层级</label>
-                <div className="flex flex-wrap gap-1 mt-1">
-                  {LAYER_LABELS.map((item) => {
-                    const active = stageDraft.layers?.includes(item.layer) ?? false;
+                <label className="text-[10px] text-[#a8997e]">加入战役关卡池类型</label>
+                <div className="flex gap-1.5 mt-1">
+                  {(
+                    [
+                      ['skirmish', '随机小型战'],
+                      ['elite', '随机精英战'],
+                      ['story', '本章剧情战'],
+                    ] as Array<['skirmish' | 'elite' | 'story', string]>
+                  ).map(([bt, label]) => {
+                    const active = stageDraft.battleTypes?.includes(bt) ?? false;
                     return (
                       <button
-                        key={item.layer}
+                        key={bt}
                         onClick={() => {
-                          const curr = stageDraft.layers ?? [];
-                          const next = active
-                            ? curr.filter((l) => l !== item.layer)
-                            : [...curr, item.layer].sort((a, b) => a - b);
-                          setStageDraft({ ...stageDraft, layers: next.length ? next : undefined });
+                          const curr = stageDraft.battleTypes ?? [];
+                          const next = active ? curr.filter((t) => t !== bt) : [...curr, bt];
+                          setStageDraft({
+                            ...stageDraft,
+                            battleTypes: next.length ? next : undefined,
+                          });
                         }}
-                        className={`px-2 py-0.5 rounded text-[10px] border cursor-pointer ${
+                        className={`px-2 py-1 rounded text-[10px] border cursor-pointer ${
                           active
-                            ? 'bg-[#6b4e1e] border-[#fbbf24] text-[#fff3d1]'
+                            ? 'bg-[#5c1919] border-[#f87171] text-[#fee2e2]'
                             : 'bg-black/40 border-white/15 text-[#a8997e]'
                         }`}
                       >
-                        {item.label}
+                        {label}
                       </button>
                     );
                   })}
                 </div>
-              </div>
-
-              {/* Node Types */}
-              <div className="flex gap-1.5">
-                {(
-                  [
-                    ['skirmish', '普通遭遇战'],
-                    ['elite', '精锐强敌'],
-                    ['boss', '关隘Boss'],
-                  ] as Array<[CampaignNodeType, string]>
-                ).map(([nt, label]) => {
-                  const active = stageDraft.nodeTypes?.includes(nt) ?? false;
-                  return (
-                    <button
-                      key={nt}
-                      onClick={() => {
-                        const curr = stageDraft.nodeTypes ?? [];
-                        const next = active ? curr.filter((t) => t !== nt) : [...curr, nt];
-                        setStageDraft({ ...stageDraft, nodeTypes: next.length ? next : undefined });
-                      }}
-                      className={`px-2 py-1 rounded text-[10px] border cursor-pointer ${
-                        active
-                          ? 'bg-[#5c1919] border-[#f87171] text-[#fee2e2]'
-                          : 'bg-black/40 border-white/15 text-[#a8997e]'
-                      }`}
-                    >
-                      {label}
-                    </button>
-                  );
-                })}
               </div>
 
               {/* Enemy Squads */}

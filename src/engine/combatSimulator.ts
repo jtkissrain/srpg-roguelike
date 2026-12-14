@@ -8,6 +8,7 @@ import type {
   CombatEvent,
   CombatForecast,
   CombatUnitSnapshot,
+  EliteAffixId,
   Faction,
   GridCol,
   GridRow,
@@ -36,6 +37,7 @@ export interface SimulateBattleInput {
   unitsById: Record<string, UnitInstance>;
   playerRelicIds: readonly string[];
   globalLeadershipBonus?: number;
+  enemyAffixes?: readonly EliteAffixId[];
   attackerTerrain?: TerrainDef;
   defenderTerrain?: TerrainDef;
   backgroundId?: string;
@@ -46,12 +48,13 @@ function buildSnapshot(
   faction: Faction,
   relicIds: readonly string[],
   terrain?: TerrainDef,
-  overcapPenaltyPct = 0
+  overcapPenaltyPct = 0,
+  enemyAffixes: readonly EliteAffixId[] = []
 ): CombatUnitSnapshot {
   const activeRelics = faction === 'player' ? relicIds : [];
   const rawStats = computeUnitStats(unit, activeRelics, terrain);
   const mult = overcapPenaltyPct > 0 ? Math.max(0.5, (100 - overcapPenaltyPct) / 100) : 1;
-  const stats =
+  let stats =
     overcapPenaltyPct > 0
       ? {
           ...rawStats,
@@ -62,10 +65,32 @@ function buildSnapshot(
           spd: Math.max(1, Math.round(rawStats.spd * mult)),
           eva: Math.max(0, Math.round(rawStats.eva * mult)),
         }
-      : rawStats;
-  const hp = Math.min(stats.maxHp, Math.max(0, unit.currentHp));
+      : { ...rawStats };
 
   const statuses: CombatUnitSnapshot['statuses'] = [];
+
+  if (faction === 'enemy' && enemyAffixes.length > 0) {
+    if (enemyAffixes.includes('frenzy')) {
+      stats.atk = Math.round(stats.atk * 1.18);
+      stats.mag = Math.round(stats.mag * 1.18);
+      stats.crit = Math.min(85, stats.crit + 10);
+    }
+    if (enemyAffixes.includes('iron_wall')) {
+      stats.def = Math.round(stats.def * 1.22);
+      stats.res = Math.round(stats.res * 1.22);
+    }
+    if (enemyAffixes.includes('swift')) {
+      stats.spd = Math.round(stats.spd * 1.22);
+      stats.eva = Math.min(65, stats.eva + 8);
+    }
+    if (enemyAffixes.includes('regeneration')) {
+      stats.maxHp = Math.round(stats.maxHp * 1.12);
+      statuses.push({ id: 'regen', duration: 3 });
+    }
+  }
+
+  const hp = Math.min(stats.maxHp, Math.max(0, unit.currentHp));
+
   if (faction === 'player') {
     const cls = classRegistry.get(unit.classId);
     for (const rId of relicIds) {
@@ -152,6 +177,8 @@ export function simulateSquadBattle(input: SimulateBattleInput): BattleResult {
         ).penaltyPct
       : 0;
 
+  const enemyAffixes = input.enemyAffixes ?? [];
+
   for (const uid of input.attackerSquad.unitIds) {
     const u = input.unitsById[uid];
     if (u && u.currentHp > 0) {
@@ -161,7 +188,8 @@ export function simulateSquadBattle(input: SimulateBattleInput): BattleResult {
           input.attackerSquad.faction,
           input.playerRelicIds,
           input.attackerTerrain,
-          atkPenalty
+          atkPenalty,
+          enemyAffixes
         )
       );
     }
@@ -176,7 +204,8 @@ export function simulateSquadBattle(input: SimulateBattleInput): BattleResult {
           input.defenderSquad.faction,
           input.playerRelicIds,
           input.defenderTerrain,
-          defPenalty
+          defPenalty,
+          enemyAffixes
         )
       );
     }

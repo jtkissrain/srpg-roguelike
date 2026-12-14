@@ -263,6 +263,15 @@ export interface UnitInstance {
   isProtagonist?: boolean;
 }
 
+export type SquadAiRole = 'aggressive' | 'guard' | 'flank' | 'boss';
+
+export type EliteAffixId =
+  | 'frenzy'
+  | 'iron_wall'
+  | 'regeneration'
+  | 'swift'
+  | 'reinforcement';
+
 export interface Squad {
   id: string;
   name: string;
@@ -277,6 +286,10 @@ export interface Squad {
   hasActed: boolean;
   morale: number; // 0..100
   bannerColor: string;
+  /** Enemy AI behavioral role */
+  aiRole?: SquadAiRole;
+  homeX?: number;
+  homeY?: number;
 }
 
 export interface RelicDef {
@@ -462,7 +475,11 @@ export type TerrainType =
   | 'fort'
   | 'water'
   | 'mountain'
-  | 'bridge';
+  | 'bridge'
+  | 'village'
+  | 'stronghold'
+  | 'swamp'
+  | 'snow';
 
 export interface TerrainDef {
   type: TerrainType;
@@ -472,6 +489,7 @@ export interface TerrainDef {
   evaBonus: number;
   healPctPerTurn: number;
   backgroundId: string;
+  capturable?: boolean;
 }
 
 export interface MapTile {
@@ -479,6 +497,22 @@ export interface MapTile {
   y: number;
   terrain: TerrainType;
   isObjective?: boolean;
+  owner?: Faction | 'neutral';
+  captureGold?: number;
+  isDeploymentZone?: boolean;
+}
+
+export type TacticalObjective =
+  | 'rout'
+  | 'defeat_boss'
+  | 'capture_stronghold'
+  | 'survive_turns';
+
+export interface ReinforcementWave {
+  turn: number;
+  announcement: string;
+  triggered?: boolean;
+  enemies: CustomStageEnemySpec[];
 }
 
 export interface TacticalMapState {
@@ -486,14 +520,21 @@ export interface TacticalMapState {
   title: string;
   subtitle: string;
   act: number;
+  chapter: number;
+  battleType: 'skirmish' | 'elite' | 'story';
   nodeType: CampaignNodeType;
   width: number;
   height: number;
   tiles: MapTile[][]; // [y][x]
   turn: number;
-  phase: Faction;
-  objective: 'rout' | 'defeat_boss';
+  phase: 'deploy' | 'player' | 'enemy';
+  objective: TacticalObjective;
+  surviveTurnsTarget?: number;
   bossSquadId?: string;
+  deploymentCap: number;
+  deploymentZones: Array<{ x: number; y: number }>;
+  affixes: EliteAffixId[];
+  reinforcements: ReinforcementWave[];
   enemySquads: Squad[];
   enemyUnits: Record<string, UnitInstance>;
   playerSquadsDeployed: string[];
@@ -505,6 +546,7 @@ export interface TacticalMapState {
 export interface CustomStageEnemySpec {
   squadName: string;
   isBoss?: boolean;
+  aiRole?: SquadAiRole;
   mapX: number;
   mapY: number;
   units: Array<{
@@ -520,22 +562,29 @@ export interface CustomStageDef {
   id: string;
   title: string;
   subtitle: string;
+  /** Chapter 1..6 (alias of legacy act) */
   act?: number;
-  /** Optional layer indices (0 = 第1层 ... 6 = Boss层) for precise stage assignment */
+  chapter?: number;
+  /** Target battle slots in fixed story mode */
+  battleTypes?: Array<'skirmish' | 'elite' | 'story'>;
+  /** Legacy layer bindings kept for automatic workshop migration */
   layers?: number[];
   nodeTypes?: CampaignNodeType[];
   width: number;
   height: number;
-  objective: 'rout' | 'defeat_boss';
-  /** ASCII legend: . plains, F forest, H hill, R road, U ruins, C fort, W water, M mountain, B bridge */
+  objective: TacticalObjective;
+  surviveTurnsTarget?: number;
+  deploymentCap?: number;
+  /** ASCII legend: . plains, F forest, H hill, R road, U ruins, C fort, W water, M mountain, B bridge, V village, K stronghold, S swamp, I snow */
   layout: string[];
   playerSpawns: Array<{ x: number; y: number }>;
   enemies: CustomStageEnemySpec[];
+  reinforcements?: ReinforcementWave[];
   rewardGold: number;
 }
 
 // ============================================================================
-// Roguelike Campaign Map (Slay the Spire Branching Route)
+// Fixed Story Chapter Campaign Structure (6 Chapters × 9 Steps)
 // ============================================================================
 
 export type CampaignNodeType =
@@ -546,14 +595,44 @@ export type CampaignNodeType =
   | 'shrine'
   | 'boss';
 
+export type ChapterStepType =
+  | 'skirmish'
+  | 'interlude_choice'
+  | 'elite'
+  | 'shrine'
+  | 'interlude_full'
+  | 'story_battle';
+
+export interface ChapterStep {
+  id: string;
+  index: number; // 0..8
+  chapter: number; // 1..6
+  type: ChapterStepType;
+  title: string;
+  subtitle: string;
+  cleared: boolean;
+  seed: number;
+  affixes?: EliteAffixId[];
+  archetype?: string;
+  customStageId?: string;
+}
+
+export interface ChapterCampaignState {
+  chapter: number; // 1..6
+  chapterName: string;
+  chapterSubtitle: string;
+  steps: ChapterStep[];
+  currentStepIndex: number; // 0..8
+}
+
 export interface CampaignNode {
   id: string;
   act: number;
-  layer: number; // 0..N
-  lane: number;  // 0..3 horizontal position
+  layer: number;
+  lane: number;
   type: CampaignNodeType;
   title: string;
-  connections: string[]; // next layer node IDs
+  connections: string[];
   cleared: boolean;
   customStageId?: string;
   seed: number;
@@ -568,12 +647,13 @@ export interface CampaignActMap {
 
 export interface ShopOffer {
   id: string;
-  kind: 'unit' | 'relic' | 'leadership';
+  kind: 'unit' | 'relic' | 'leadership' | 'deploy_cap';
   price: number;
   purchased: boolean;
   unit?: UnitInstance;
   relicId?: string;
   leadershipAmount?: number;
+  deployCapAmount?: number;
 }
 
 export interface StoryBeat {

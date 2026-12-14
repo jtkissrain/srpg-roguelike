@@ -1,21 +1,23 @@
 // ============================================================================
-// Pure TypeScript Roguelike Campaign & Procedural Encounter Generator
-// Smooth Act 1-3 Difficulty Curve + Casual/Standard/Hardcore presets
-// Supports precise act + layer Custom Stage Registry + 100% Procedural Fallback
+// Pure TypeScript Fixed 6-Chapter Story Campaign & Big-Map Battlefield Generator
+// 9-Step Chapter Flow | 10 Procedural Big-Map Archetypes | Elite Affixes | Reinforcements
 // ============================================================================
 
 import type {
-  CampaignActMap,
-  CampaignNode,
-  CampaignNodeType,
+  ChapterCampaignState,
+  ChapterStep,
   ClassDef,
   CustomStageDef,
+  CustomStageEnemySpec,
   DifficultyLevel,
+  EliteAffixId,
   GridCol,
   GridRow,
   MapTile,
+  ReinforcementWave,
   ShopOffer,
   Squad,
+  SquadAiRole,
   TacticalMapState,
   TerrainType,
   UnitInstance,
@@ -23,10 +25,10 @@ import type {
 } from './types';
 import {
   classRegistry,
-  findMatchingCustomStage,
+  findStagesForChapterBattle,
   relicRegistry,
 } from './registries';
-import { createUnitInstance } from './rosterManager';
+import { createUnitInstance, getSquadHpSummary } from './rosterManager';
 import { SeededRNG } from './rng';
 
 export interface DifficultyConfig {
@@ -44,34 +46,34 @@ export interface DifficultyConfig {
 export const DIFFICULTY_CONFIGS: Record<DifficultyLevel, DifficultyConfig> = {
   standard: {
     id: 'standard',
-    name: '标准战棋（初级）',
+    name: '标准战棋（推荐）',
     englishName: 'Standard',
-    description: '推荐入门与正常推图。敌军阶级严格随我方转职节奏解锁，战后自动休整回复 35% 生命。',
-    enemyStatMult: 0.88,
-    postBattleHealPct: 35,
+    description: '均衡硬朗的日式战棋体验。敌军全额战力、智能集火与分批增援，战后自动回复 20% 生命。',
+    enemyStatMult: 1.0,
+    postBattleHealPct: 20,
     goldMult: 1.0,
     leadershipBonus: 0,
     levelOffset: 0,
   },
   hardcore: {
     id: 'hardcore',
-    name: '硬核铁誓（中级）',
+    name: '硬核铁誓（进阶）',
     englishName: 'Hardcore',
-    description: '经典战棋挑战。敌军属性 +8%、等级 +1、战后回血 15%，强调前排援护与 3×3 阵型克制。',
-    enemyStatMult: 1.08,
-    postBattleHealPct: 15,
-    goldMult: 1.05,
+    description: '高强度指挥挑战。敌军属性 +15%、等级 +1、战后回血仅 10%（金币 +8%），考验多队协同与地形卡位。',
+    enemyStatMult: 1.15,
+    postBattleHealPct: 10,
+    goldMult: 1.08,
     leadershipBonus: 0,
     levelOffset: 1,
   },
   nightmare: {
     id: 'nightmare',
-    name: '炼狱血月（高级）',
+    name: '炼狱血月（极限）',
     englishName: 'Eclipse Nightmare',
-    description: '最高难度！敌军属性 +28%、等级 +2、额外增援编队与后期三阶强敌，战后无自动回血（金币 +15%）。',
-    enemyStatMult: 1.28,
+    description: '最高挑战！敌军属性 +32%、等级 +2、额外增援编队与精英双词缀，战后无自动回血（金币 +20%）。',
+    enemyStatMult: 1.32,
     postBattleHealPct: 0,
-    goldMult: 1.15,
+    goldMult: 1.2,
     leadershipBonus: 0,
     levelOffset: 2,
   },
@@ -79,156 +81,254 @@ export const DIFFICULTY_CONFIGS: Record<DifficultyLevel, DifficultyConfig> = {
 
 export const TOTAL_CAMPAIGN_ACTS = 6;
 
-const ACT_NAMES: Record<number, string> = {
-  1: '第一幕 · 灰烬边境',
-  2: '第二幕 · 枯骨荒原',
-  3: '第三幕 · 铁誓古堡',
-  4: '第四幕 · 血月圣城',
-  5: '第五幕 · 日蚀深渊',
-  6: '第六幕 · 终末王座',
+export const CHAPTER_METADATA: Record<number, { name: string; subtitle: string; theme: string }> = {
+  1: { name: '第一章 · 灰烬边境', subtitle: '集结铁誓八杰，收复灰烬双桥关隘', theme: 'ashfront' },
+  2: { name: '第二章 · 枯骨荒原', subtitle: '穿越腐毒沼泽，破除白骨陵寝死灵阵', theme: 'marsh' },
+  3: { name: '第三章 · 铁誓古堡', subtitle: '老兵晋升二阶，三桥强攻光复古堡', theme: 'citadel' },
+  4: { name: '第四章 · 血月圣城', subtitle: '二阶大军会战圣城广场与大教堂', theme: 'cathedral' },
+  5: { name: '第五章 · 日蚀深渊', subtitle: '雪岭要塞坚守合围，迎来三阶巅峰', theme: 'snow' },
+  6: { name: '第六章 · 终末王座', subtitle: '八路三阶大军齐发，决战血月双王', theme: 'throne' },
 };
 
-const NODE_TITLES: Record<CampaignNodeType, string[]> = {
-  skirmish: ['前哨伏击战', '残垣遭遇战', '古道截击', '焦土防线', '黑松林冲突', '石桥阻击战', '山隘巡逻队'],
-  elite: ['铁骑精锐营', '诅咒骑士团', '猩红督战队', '堡垒守卫军', '黑曜斩首营', '日蚀亲卫队'],
-  camp: ['荒野篝火营地', '废弃哨塔休整', '圣骑士补给站'],
-  merchant: ['行商黑市马车', '佣兵酒馆商会', '铁匠行会营帐'],
-  shrine: ['古老铁誓祭坛', '无名英灵圣龛', '日蚀祷告碑'],
-  boss: [
-    '灰烬关隘要塞',
-    '白骨陵寝封门',
-    '铁誓古堡执政庭',
-    '血月大教堂圣坛',
-    '日蚀深渊裂口',
-    '终末血月王座',
-  ],
+export const ELITE_AFFIX_METADATA: Record<
+  EliteAffixId,
+  { id: EliteAffixId; name: string; description: string; color: string }
+> = {
+  frenzy: {
+    id: 'frenzy',
+    name: '狂暴战意',
+    description: '敌军物攻/魔强 +18%，暴击率 +10%',
+    color: '#f87171',
+  },
+  iron_wall: {
+    id: 'iron_wall',
+    name: '重甲铁壁',
+    description: '敌军物防/魔抗 +22%',
+    color: '#93c5fd',
+  },
+  regeneration: {
+    id: 'regeneration',
+    name: '不屈再生',
+    description: '敌军生命上限 +12%，开战自带 3 回合再生',
+    color: '#4ade80',
+  },
+  swift: {
+    id: 'swift',
+    name: '疾风强袭',
+    description: '敌军速度 +22%，闪避 +8%',
+    color: '#38bdf8',
+  },
+  reinforcement: {
+    id: 'reinforcement',
+    name: '后备增援',
+    description: '第 3 回合将从侧翼涌入额外敌军增援小队',
+    color: '#fbbf24',
+  },
 };
 
-export function generateCampaignAct(act: number, baseSeed: number): CampaignActMap {
-  const rng = new SeededRNG(baseSeed + act * 7919);
-  const nodes: CampaignNode[] = [];
-  const LAYERS = 6; // Layers 0..5, then Layer 6 is Act Boss
+export type MapArchetypeId =
+  | 'river_bridges'
+  | 'highland_pass'
+  | 'twin_forts'
+  | 'dark_woods'
+  | 'village_defense'
+  | 'siege_breach'
+  | 'canyon_ambush'
+  | 'marsh_causeway'
+  | 'frozen_ridge'
+  | 'cathedral_courtyard';
 
-  const layerNodeIds: string[][] = [];
+export const MAP_ARCHETYPE_LABELS: Record<MapArchetypeId, string> = {
+  river_bridges: '双桥河谷',
+  highland_pass: '山脊隘口',
+  twin_forts: '双堡防线',
+  dark_woods: '黑松密林',
+  village_defense: '边境村落',
+  siege_breach: '石墙攻防',
+  canyon_ambush: '峡谷伏击',
+  marsh_causeway: '腐毒沼道',
+  frozen_ridge: '霜寒雪岭',
+  cathedral_courtyard: '古殿广场',
+};
 
-  for (let layer = 0; layer < LAYERS; layer++) {
-    const count = layer === 0 ? 3 : layer === LAYERS - 1 ? 2 : rng.int(2, 3);
-    const lanes = count === 2 ? [0.6, 2.4] : [0, 1.5, 3];
+const CHAPTER_ARCHETYPES: Record<number, MapArchetypeId[]> = {
+  1: ['village_defense', 'river_bridges', 'dark_woods', 'highland_pass', 'twin_forts'],
+  2: ['marsh_causeway', 'dark_woods', 'river_bridges', 'canyon_ambush', 'village_defense'],
+  3: ['twin_forts', 'siege_breach', 'river_bridges', 'highland_pass', 'village_defense'],
+  4: ['cathedral_courtyard', 'siege_breach', 'twin_forts', 'village_defense', 'river_bridges'],
+  5: ['frozen_ridge', 'canyon_ambush', 'highland_pass', 'siege_breach', 'marsh_causeway'],
+  6: ['cathedral_courtyard', 'siege_breach', 'frozen_ridge', 'twin_forts', 'river_bridges'],
+};
 
-    const ids: string[] = [];
-    for (let i = 0; i < count; i++) {
-      let type: CampaignNodeType;
-      if (layer === 0) {
-        // Layer 0: always gentle opening skirmishes
-        type = 'skirmish';
-      } else if (layer === 1) {
-        // Layer 1: NO elite spikes! Smoothly mix skirmish with Camp/Merchant/Shrine recovery & growth
-        if (i === 0) type = 'skirmish';
-        else if (i === 1) type = rng.chance(55) ? 'camp' : 'merchant';
-        else type = rng.chance(50) ? 'shrine' : 'skirmish';
-      } else if (layer === 2) {
-        // Layer 2: skirmish + utility, no early Act 1 elite wall
-        const roll = rng.next();
-        if (roll < 0.5) type = 'skirmish';
-        else if (roll < 0.72) type = 'merchant';
-        else if (roll < 0.88) type = 'shrine';
-        else type = 'camp';
-      } else if (layer === 3) {
-        // Layer 3: Mid-act tactical choice (1 Elite branch + safe branches)
-        type = i === 1 ? 'elite' : rng.chance(50) ? 'camp' : 'shrine';
-      } else if (layer === LAYERS - 1) {
-        // Layer 5: Pre-boss preparation (Camp or Merchant)
-        type = i === 0 ? 'camp' : 'merchant';
-      } else {
-        // Layer 4: Escalation before pre-boss camp
-        const roll = rng.next();
-        if (roll < 0.45) type = 'skirmish';
-        else if (roll < 0.7) type = 'elite';
-        else if (roll < 0.85) type = 'shrine';
-        else type = 'merchant';
-      }
+/**
+ * 出战小队名额：
+ * 第1章 3队 -> 第2章 4队 -> 第3章 5队 -> 第4章 6队 -> 第5章 7队 -> 第6章 8队
+ * 剧情决战额外 +1 名额（最高 8 队，正好匹配铁誓八杰全员出战！）
+ */
+export function getChapterDeploymentCap(
+  chapter: number,
+  battleType: 'skirmish' | 'elite' | 'story',
+  bonusDeployCap = 0
+): number {
+  const baseByChapter = Math.min(8, 2 + chapter);
+  const storyBonus = battleType === 'story' ? 1 : 0;
+  return Math.min(8, baseByChapter + storyBonus + bonusDeployCap);
+}
 
-      const id = `act${act}_l${layer}_n${i}`;
-      ids.push(id);
-      nodes.push({
-        id,
-        act,
-        layer,
-        lane: lanes[i],
-        type,
-        title: rng.pick(NODE_TITLES[type]),
-        connections: [],
-        cleared: false,
-        seed: rng.int(10000, 999999),
-      });
-    }
-    layerNodeIds.push(ids);
-  }
-
-  // Boss node at layer 6
-  const bossId = `act${act}_boss`;
-  const bossNode: CampaignNode = {
-    id: bossId,
-    act,
-    layer: LAYERS,
-    lane: 1.5,
-    type: 'boss',
-    title: NODE_TITLES.boss[Math.min(act - 1, NODE_TITLES.boss.length - 1)],
-    connections: [],
-    cleared: false,
-    seed: rng.int(10000, 999999),
+/**
+ * 生成固定剧情章节 9 步进度：
+ * 0: 小型战1 -> 1: 小型战2 -> 2: 整备(商店/营地二选一) -> 3: 精英战(带词缀)
+ * -> 4: 铁誓祭坛 -> 5: 小型战3 -> 6: 小型战4 -> 7: 决战前整备(营地+商店) -> 8: 大型剧情战
+ */
+export function generateChapterCampaign(
+  chapter: number,
+  baseSeed: number
+): ChapterCampaignState {
+  const rng = new SeededRNG(baseSeed + chapter * 7919);
+  const meta = CHAPTER_METADATA[chapter] ?? {
+    name: `第 ${chapter} 章 · 铁誓征途`,
+    subtitle: '步步为营，收复失地',
+    theme: 'ashfront',
   };
-  nodes.push(bossNode);
-  layerNodeIds.push([bossId]);
 
-  // Connect adjacent layers cleanly
-  const nodeById = new Map(nodes.map((n) => [n.id, n]));
-  for (let l = 0; l < LAYERS; l++) {
-    const currIds = layerNodeIds[l];
-    const nextIds = layerNodeIds[l + 1];
-    const incomingCount = new Map(nextIds.map((id) => [id, 0]));
+  const pool = [...(CHAPTER_ARCHETYPES[chapter] ?? CHAPTER_ARCHETYPES[1])];
+  const pickArchetype = (): MapArchetypeId => {
+    const idx = rng.int(0, pool.length - 1);
+    const chosen = pool[idx];
+    if (pool.length > 1) pool.splice(idx, 1);
+    return chosen;
+  };
 
-    for (let i = 0; i < currIds.length; i++) {
-      const curr = nodeById.get(currIds[i])!;
-      const primaryIdx = Math.min(
-        nextIds.length - 1,
-        Math.round((i / Math.max(1, currIds.length - 1)) * (nextIds.length - 1))
-      );
-      const targets = new Set<string>([nextIds[primaryIdx]]);
-
-      if (nextIds.length > 1 && rng.chance(60)) {
-        const neighbor = primaryIdx + (rng.chance(50) ? 1 : -1);
-        if (neighbor >= 0 && neighbor < nextIds.length) {
-          targets.add(nextIds[neighbor]);
-        }
-      }
-
-      curr.connections = Array.from(targets);
-      for (const tid of curr.connections) {
-        incomingCount.set(tid, (incomingCount.get(tid) ?? 0) + 1);
-      }
-    }
-
-    for (let j = 0; j < nextIds.length; j++) {
-      const nid = nextIds[j];
-      if ((incomingCount.get(nid) ?? 0) === 0) {
-        const nearestPrevIdx = Math.min(
-          currIds.length - 1,
-          Math.round((j / Math.max(1, nextIds.length - 1)) * (currIds.length - 1))
-        );
-        const prev = nodeById.get(currIds[nearestPrevIdx])!;
-        if (!prev.connections.includes(nid)) {
-          prev.connections.push(nid);
-        }
-      }
-    }
+  const allAffixes: EliteAffixId[] = [
+    'frenzy',
+    'iron_wall',
+    'regeneration',
+    'swift',
+    'reinforcement',
+  ];
+  const affixCount = chapter >= 3 ? 2 : 1;
+  const eliteAffixes: EliteAffixId[] = [];
+  const affixPool = [...allAffixes];
+  for (let i = 0; i < affixCount && affixPool.length > 0; i++) {
+    const idx = rng.int(0, affixPool.length - 1);
+    eliteAffixes.push(affixPool.splice(idx, 1)[0]);
   }
+
+  const storyStages = findStagesForChapterBattle(chapter, 'story');
+  const storyStage = storyStages[0];
+
+  const arch1 = pickArchetype();
+  const arch2 = pickArchetype();
+  const archElite = pickArchetype();
+  const arch3 = pickArchetype();
+  const arch4 = pickArchetype();
+
+  const steps: ChapterStep[] = [
+    {
+      id: `ch${chapter}_s0`,
+      index: 0,
+      chapter,
+      type: 'skirmish',
+      title: `前哨小战 · ${MAP_ARCHETYPE_LABELS[arch1]}`,
+      subtitle: '中型战场（16×12）· 肃清敌方先遣巡逻队',
+      cleared: false,
+      seed: rng.int(10000, 999999),
+      archetype: arch1,
+    },
+    {
+      id: `ch${chapter}_s1`,
+      index: 1,
+      chapter,
+      type: 'skirmish',
+      title: `遭遇小战 · ${MAP_ARCHETYPE_LABELS[arch2]}`,
+      subtitle: '中型战场（16×12）· 夺取沿途村落与补给道',
+      cleared: false,
+      seed: rng.int(10000, 999999),
+      archetype: arch2,
+    },
+    {
+      id: `ch${chapter}_s2`,
+      index: 2,
+      chapter,
+      type: 'interlude_choice',
+      title: '行军整备 · 营地 / 商会二选一',
+      subtitle: '择一休整回血训练，或前往黑市招募佣兵与遗物',
+      cleared: false,
+      seed: rng.int(10000, 999999),
+    },
+    {
+      id: `ch${chapter}_s3`,
+      index: 3,
+      chapter,
+      type: 'elite',
+      title: `精锐强敌 · ${MAP_ARCHETYPE_LABELS[archElite]}`,
+      subtitle: `大型前哨（20×14）· 精英词缀：${eliteAffixes.map((a) => ELITE_AFFIX_METADATA[a].name).join(' + ')}`,
+      cleared: false,
+      seed: rng.int(10000, 999999),
+      archetype: archElite,
+      affixes: eliteAffixes,
+    },
+    {
+      id: `ch${chapter}_s4`,
+      index: 4,
+      chapter,
+      type: 'shrine',
+      title: '铁誓英灵祭坛',
+      subtitle: '任选一件古老遗物，或接受英灵祈福回血增经验',
+      cleared: false,
+      seed: rng.int(10000, 999999),
+    },
+    {
+      id: `ch${chapter}_s5`,
+      index: 5,
+      chapter,
+      type: 'skirmish',
+      title: `侧翼扫荡 · ${MAP_ARCHETYPE_LABELS[arch3]}`,
+      subtitle: '中型战场（16×12）· 剪除敌军外围羽翼',
+      cleared: false,
+      seed: rng.int(10000, 999999),
+      archetype: arch3,
+    },
+    {
+      id: `ch${chapter}_s6`,
+      index: 6,
+      chapter,
+      type: 'skirmish',
+      title: `前线突破 · ${MAP_ARCHETYPE_LABELS[arch4]}`,
+      subtitle: '中型战场（16×12）· 打开通往本章要塞的通道',
+      cleared: false,
+      seed: rng.int(10000, 999999),
+      archetype: arch4,
+    },
+    {
+      id: `ch${chapter}_s7`,
+      index: 7,
+      chapter,
+      type: 'interlude_full',
+      title: '决战前总整备（营地 + 黑市）',
+      subtitle: '全军免费补给休整，并逛完黑市商会再发起总攻',
+      cleared: false,
+      seed: rng.int(10000, 999999),
+    },
+    {
+      id: `ch${chapter}_s8`,
+      index: 8,
+      chapter,
+      type: 'story_battle',
+      title: storyStage?.title ?? `第 ${chapter} 章决战`,
+      subtitle: storyStage?.subtitle ?? '大型多队会战，收复本章核心要塞',
+      cleared: false,
+      seed: rng.int(10000, 999999),
+      customStageId: storyStage?.id,
+    },
+  ];
 
   return {
-    act,
-    actName: ACT_NAMES[act] ?? `第 ${act} 幕 · 暗影征途`,
-    nodes,
-    currentNodeId: null,
+    chapter,
+    chapterName: meta.name,
+    chapterSubtitle: meta.subtitle,
+    steps,
+    currentStepIndex: 0,
   };
 }
 
@@ -242,28 +342,32 @@ const CHAR_TO_TERRAIN: Record<string, TerrainType> = {
   W: 'water',
   M: 'mountain',
   B: 'bridge',
+  V: 'village',
+  K: 'stronghold',
+  S: 'swamp',
+  I: 'snow',
 };
 
 function applyDifficultyScalingToEnemyUnit(
   unit: UnitInstance,
   difficulty: DifficultyLevel,
-  act: number
+  chapter: number
 ): UnitInstance {
   const cfg = DIFFICULTY_CONFIGS[difficulty];
-  // Smooth 6-Act buffer: Act 1 gentle (4-hero opening) -> Act 6 climax
-  const actFactor =
-    act === 1
-      ? 0.84
-      : act === 2
-      ? 0.91
-      : act === 3
-      ? 0.96
-      : act === 4
+  // Calibrated 6-Chapter curve from automated combat simulations
+  const chapterFactor =
+    chapter === 1
+      ? 0.98
+      : chapter === 2
       ? 1.0
-      : act === 5
+      : chapter === 3
+      ? 1.02
+      : chapter === 4
       ? 1.04
-      : 1.08;
-  const mult = cfg.enemyStatMult * actFactor;
+      : chapter === 5
+      ? 1.05
+      : 1.04;
+  const mult = cfg.enemyStatMult * chapterFactor;
 
   if (Math.abs(mult - 1) < 0.01) return unit;
 
@@ -273,7 +377,8 @@ function applyDifficultyScalingToEnemyUnit(
   const hpDelta = Math.round(unit.maxHp * (mult - 1));
   const atkDelta = Math.round(cls.baseStats.atk * (mult - 1));
   const magDelta = Math.round(cls.baseStats.mag * (mult - 1));
-  const defDelta = Math.round(cls.baseStats.def * (mult - 1) * 0.65);
+  const defDelta = Math.round(cls.baseStats.def * (mult - 1) * 0.72);
+  const resDelta = Math.round(cls.baseStats.res * (mult - 1) * 0.72);
 
   const nextMaxHp = Math.max(25, unit.maxHp + hpDelta);
   return {
@@ -286,16 +391,118 @@ function applyDifficultyScalingToEnemyUnit(
       atk: (unit.bonusStats?.atk ?? 0) + atkDelta,
       mag: (unit.bonusStats?.mag ?? 0) + magDelta,
       def: (unit.bonusStats?.def ?? 0) + defDelta,
+      res: (unit.bonusStats?.res ?? 0) + resDelta,
     },
   };
 }
 
+function buildEnemySquadFromSpec(
+  spec: CustomStageEnemySpec,
+  idPrefix: string,
+  chapter: number,
+  difficulty: DifficultyLevel,
+  seedOffset: number
+): { squad: Squad; units: Record<string, UnitInstance> } {
+  const cfg = DIFFICULTY_CONFIGS[difficulty];
+  const units: Record<string, UnitInstance> = {};
+  const unitIds: string[] = [];
+
+  spec.units.forEach((uSpec, uIdx) => {
+    const raw = createUnitInstance(
+      uSpec.classId,
+      Math.max(1, Math.min(20, uSpec.level + cfg.levelOffset)),
+      {
+        id: `${idPrefix}_u${uIdx}`,
+        name: uSpec.name,
+        faction: 'enemy',
+        row: uSpec.row,
+        col: uSpec.col,
+        seedIndex: seedOffset + uIdx * 3,
+      }
+    );
+    const scaled = applyDifficultyScalingToEnemyUnit(raw, difficulty, chapter);
+    units[scaled.id] = scaled;
+    unitIds.push(scaled.id);
+  });
+
+  const squad: Squad = {
+    id: idPrefix,
+    name: spec.squadName,
+    faction: 'enemy',
+    leaderUnitId: unitIds[0] ?? '',
+    unitIds,
+    maxLeadership: 100,
+    mapX: spec.mapX,
+    mapY: spec.mapY,
+    homeX: spec.mapX,
+    homeY: spec.mapY,
+    aiRole: spec.aiRole ?? (spec.isBoss ? 'boss' : 'aggressive'),
+    hasMoved: false,
+    hasActed: false,
+    morale: 100,
+    bannerColor: spec.isBoss ? '#7f1d1d' : '#4a1d1d',
+  };
+
+  return { squad, units };
+}
+
+/** Spawns a reinforcement wave cleanly onto unoccupied passable tiles near target coordinates */
+export function spawnReinforcementWave(
+  map: TacticalMapState,
+  wave: ReinforcementWave,
+  difficulty: DifficultyLevel,
+  waveIdx: number,
+  occupiedCoords: Set<string>
+): { enemySquads: Squad[]; enemyUnits: Record<string, UnitInstance> } {
+  const newSquads: Squad[] = [];
+  const newUnits: Record<string, UnitInstance> = {};
+
+  wave.enemies.forEach((spec, idx) => {
+    // Find nearest unoccupied passable tile to spec.mapX, spec.mapY
+    let sx = Math.max(0, Math.min(map.width - 1, spec.mapX));
+    let sy = Math.max(0, Math.min(map.height - 1, spec.mapY));
+    if (occupiedCoords.has(`${sx},${sy}`) || map.tiles[sy][sx].terrain === 'water' || map.tiles[sy][sx].terrain === 'mountain') {
+      let found = false;
+      for (let rad = 1; rad <= 4 && !found; rad++) {
+        for (let dy = -rad; dy <= rad && !found; dy++) {
+          for (let dx = -rad; dx <= rad && !found; dx++) {
+            const nx = sx + dx;
+            const ny = sy + dy;
+            if (nx < 0 || ny < 0 || nx >= map.width || ny >= map.height) continue;
+            const t = map.tiles[ny][nx].terrain;
+            if (t === 'water' || t === 'mountain') continue;
+            if (!occupiedCoords.has(`${nx},${ny}`)) {
+              sx = nx;
+              sy = ny;
+              found = true;
+            }
+          }
+        }
+      }
+    }
+    occupiedCoords.add(`${sx},${sy}`);
+    const built = buildEnemySquadFromSpec(
+      { ...spec, mapX: sx, mapY: sy },
+      `reinf_${map.id}_w${waveIdx}_${idx}`,
+      map.chapter,
+      difficulty,
+      waveIdx * 31 + idx * 11
+    );
+    newSquads.push(built.squad);
+    Object.assign(newUnits, built.units);
+  });
+
+  return { enemySquads: newSquads, enemyUnits: newUnits };
+}
+
 function buildEncounterFromCustomStage(
   stage: CustomStageDef,
-  act: number,
-  nodeType: CampaignNodeType,
+  chapter: number,
+  battleType: 'skirmish' | 'elite' | 'story',
   playerSquads: Squad[],
-  difficulty: DifficultyLevel
+  difficulty: DifficultyLevel,
+  bonusDeployCap: number,
+  affixes: EliteAffixId[] = []
 ): { map: TacticalMapState; deployedSquadPositions: Record<string, { x: number; y: number }> } {
   const tiles: MapTile[][] = [];
   for (let y = 0; y < stage.height; y++) {
@@ -303,100 +510,133 @@ function buildEncounterFromCustomStage(
     const line = stage.layout[y] ?? '.'.repeat(stage.width);
     for (let x = 0; x < stage.width; x++) {
       const ch = line[x] ?? '.';
+      const terrain = CHAR_TO_TERRAIN[ch] ?? 'plains';
+      const isStronghold = terrain === 'stronghold';
+      const isVillage = terrain === 'village';
+      const isFort = terrain === 'fort';
       row.push({
         x,
         y,
-        terrain: CHAR_TO_TERRAIN[ch] ?? 'plains',
+        terrain,
+        isObjective: isStronghold && stage.objective === 'capture_stronghold',
+        owner: isStronghold ? 'enemy' : isVillage ? 'neutral' : isFort ? (x < stage.width / 2 ? 'neutral' : 'enemy') : undefined,
+        captureGold: isVillage ? 45 + chapter * 10 : undefined,
       });
     }
     tiles.push(row);
+  }
+
+  // Build deployment zones (at least 8 passable tiles on player's side)
+  const deploymentZones: Array<{ x: number; y: number }> = [];
+  const usedZone = new Set<string>();
+  for (const sp of stage.playerSpawns) {
+    if (sp.x >= 0 && sp.x < stage.width && sp.y >= 0 && sp.y < stage.height) {
+      const key = `${sp.x},${sp.y}`;
+      if (!usedZone.has(key)) {
+        usedZone.add(key);
+        deploymentZones.push({ x: sp.x, y: sp.y });
+        tiles[sp.y][sp.x].isDeploymentZone = true;
+      }
+    }
+  }
+  for (let x = 1; x <= Math.min(5, stage.width - 2) && deploymentZones.length < 10; x++) {
+    for (let y = 1; y < stage.height - 1 && deploymentZones.length < 10; y++) {
+      const t = tiles[y][x].terrain;
+      if (t === 'water' || t === 'mountain') continue;
+      const key = `${x},${y}`;
+      if (!usedZone.has(key)) {
+        usedZone.add(key);
+        deploymentZones.push({ x, y });
+        tiles[y][x].isDeploymentZone = true;
+      }
+    }
   }
 
   const enemyUnits: Record<string, UnitInstance> = {};
   const enemySquads: Squad[] = [];
   let bossSquadId: string | undefined;
 
-  const cfg = DIFFICULTY_CONFIGS[difficulty];
   stage.enemies.forEach((spec, idx) => {
-    const unitIds: string[] = [];
-    spec.units.forEach((uSpec, uIdx) => {
-      const raw = createUnitInstance(uSpec.classId, Math.max(1, uSpec.level + cfg.levelOffset), {
-        id: `enemy_${stage.id}_${idx}_${uIdx}`,
-        name: uSpec.name,
-        faction: 'enemy',
-        row: uSpec.row,
-        col: uSpec.col,
-        seedIndex: idx * 7 + uIdx + 3,
-      });
-      const scaled = applyDifficultyScalingToEnemyUnit(raw, difficulty, act);
-      enemyUnits[scaled.id] = scaled;
-      unitIds.push(scaled.id);
-    });
-
-    const sqId = `esquad_${stage.id}_${idx}`;
-    if (spec.isBoss) bossSquadId = sqId;
-
-    enemySquads.push({
-      id: sqId,
-      name: spec.squadName,
-      faction: 'enemy',
-      leaderUnitId: unitIds[0],
-      unitIds,
-      maxLeadership: 99,
-      mapX: Math.min(stage.width - 1, Math.max(0, spec.mapX)),
-      mapY: Math.min(stage.height - 1, Math.max(0, spec.mapY)),
-      hasMoved: false,
-      hasActed: false,
-      morale: 100,
-      bannerColor: spec.isBoss ? '#991b1b' : '#7f1d1d',
-    });
+    const built = buildEnemySquadFromSpec(
+      spec,
+      `enemy_${stage.id}_${idx}`,
+      chapter,
+      difficulty,
+      idx * 7 + 3
+    );
+    if (spec.isBoss) bossSquadId = built.squad.id;
+    enemySquads.push(built.squad);
+    Object.assign(enemyUnits, built.units);
   });
 
+  const deploymentCap = Math.min(
+    8,
+    Math.max(
+      stage.deploymentCap ?? 0,
+      getChapterDeploymentCap(chapter, battleType, bonusDeployCap)
+    )
+  );
+
+  // Auto-deploy up to deploymentCap valid non-empty player squads into deploymentZones
   const deployedSquadPositions: Record<string, { x: number; y: number }> = {};
-  const usedPlayerTiles = new Set<string>();
-  playerSquads.forEach((sq, idx) => {
-    const sp = stage.playerSpawns[idx];
-    if (sp && !usedPlayerTiles.has(`${sp.x},${sp.y}`)) {
-      const px = Math.min(stage.width - 1, Math.max(0, sp.x));
-      const py = Math.min(stage.height - 1, Math.max(0, sp.y));
-      usedPlayerTiles.add(`${px},${py}`);
-      deployedSquadPositions[sq.id] = { x: px, y: py };
-      return;
-    }
-    // Dynamically find free left-side spawn tiles for up to 12 player squads
-    for (let cx = 0; cx < Math.min(4, stage.width); cx++) {
-      for (let cy = 0; cy < stage.height; cy++) {
-        const key = `${cx},${cy}`;
-        const t = tiles[cy][cx].terrain;
-        if (!usedPlayerTiles.has(key) && t !== 'water' && t !== 'mountain') {
-          usedPlayerTiles.add(key);
-          deployedSquadPositions[sq.id] = { x: cx, y: cy };
-          return;
-        }
-      }
-    }
-    deployedSquadPositions[sq.id] = { x: 0, y: idx % stage.height };
+  const eligiblePlayerSquads = playerSquads.filter((s) => s.unitIds.length > 0);
+  const initialDeployed = eligiblePlayerSquads.slice(0, deploymentCap);
+  initialDeployed.forEach((sq, i) => {
+    const sp = deploymentZones[i % deploymentZones.length] ?? { x: 1, y: 2 + i };
+    deployedSquadPositions[sq.id] = { x: sp.x, y: sp.y };
   });
+
+  const reinforcements: ReinforcementWave[] = (stage.reinforcements ?? []).map((w) => ({
+    ...w,
+    triggered: false,
+  }));
+
+  // If elite battle has 'reinforcement' affix, add a turn-3 flank reinforcement wave!
+  if (affixes.includes('reinforcement') && reinforcements.length === 0 && enemySquads.length > 0) {
+    const templateSpec = stage.enemies[Math.min(1, stage.enemies.length - 1)];
+    reinforcements.push({
+      turn: 3,
+      announcement: '精英词缀【后备增援】触发：敌军增援小队杀入战场！',
+      triggered: false,
+      enemies: [
+        {
+          ...templateSpec,
+          squadName: '精英增援突击队',
+          isBoss: false,
+          aiRole: 'flank',
+          mapX: stage.width - 2,
+          mapY: Math.floor(stage.height / 2),
+        },
+      ],
+    });
+  }
 
   return {
     map: {
-      id: stage.id,
+      id: `map_${stage.id}_${Date.now().toString(36)}`,
       title: stage.title,
       subtitle: stage.subtitle,
-      act,
-      nodeType,
+      act: chapter,
+      chapter,
+      battleType,
+      nodeType: battleType === 'story' ? 'boss' : battleType,
       width: stage.width,
       height: stage.height,
       tiles,
       turn: 1,
-      phase: 'player',
+      phase: 'deploy',
       objective: stage.objective,
+      surviveTurnsTarget: stage.surviveTurnsTarget,
       bossSquadId,
+      deploymentCap,
+      deploymentZones,
+      affixes,
+      reinforcements,
       enemySquads,
       enemyUnits,
-      playerSquadsDeployed: playerSquads.map((s) => s.id),
+      playerSquadsDeployed: initialDeployed.map((s) => s.id),
       battleLog: [
-        `战局开始：${stage.title}（自定义剧本关卡 · ${DIFFICULTY_CONFIGS[difficulty].name}）`,
+        `战前部署：${stage.title}（可出战 ${deploymentCap} 支战团 · 调整阵位后点击「全军出击」）`,
       ],
       isCustomStage: true,
       customRewardGold: stage.rewardGold,
@@ -406,260 +646,293 @@ function buildEncounterFromCustomStage(
 }
 
 /**
- * Procedural Encounter Generator with Smooth Act 1-3 Progression
- * Automatically checks Custom Stage Registry (including act + layer matching) first.
+ * Big-Map Procedural Battlefield Generator (10 Distinct Archetypes!)
+ * Skirmish: 16x12 (3-5 enemy squads) | Elite: 20x14 (5-7 enemy squads + affixes)
  */
-export function generateTacticalEncounter(
-  node: CampaignNode,
+export function generateChapterBattle(
+  step: ChapterStep,
   playerSquads: Squad[],
-  difficulty: DifficultyLevel = 'standard'
+  difficulty: DifficultyLevel = 'standard',
+  bonusDeployCap = 0
 ): { map: TacticalMapState; deployedSquadPositions: Record<string, { x: number; y: number }> } {
-  // 1. Optional Custom Stage Registry check (supports act + layer precision!)
-  const customStage = findMatchingCustomStage(
-    node.act,
-    node.type,
-    node.layer,
-    node.customStageId
-  );
-  if (customStage) {
-    return buildEncounterFromCustomStage(
-      customStage,
-      node.act,
-      node.type,
-      playerSquads,
-      difficulty
-    );
+  const chapter = step.chapter;
+  const battleType: 'skirmish' | 'elite' | 'story' =
+    step.type === 'story_battle' ? 'story' : step.type === 'elite' ? 'elite' : 'skirmish';
+  const rng = new SeededRNG(step.seed);
+  const affixes = step.affixes ?? [];
+
+  // 1. Story battles ALWAYS load curated big-map story stages; Skirmish/Elite mix curated templates (40%) + procedural archetypes (60%)!
+  const matchingTemplates = findStagesForChapterBattle(chapter, battleType, step.customStageId);
+  if (matchingTemplates.length > 0) {
+    if (battleType === 'story' || step.customStageId || rng.chance(40)) {
+      const picked = rng.pick(matchingTemplates);
+      return buildEncounterFromCustomStage(
+        picked,
+        chapter,
+        battleType,
+        playerSquads,
+        difficulty,
+        bonusDeployCap,
+        affixes
+      );
+    }
   }
 
-  // 2. Smooth Procedural Generation
+  // 2. Procedural Big-Map Generation (10 Archetypes)
   const cfg = DIFFICULTY_CONFIGS[difficulty];
-  const rng = new SeededRNG(node.seed);
-  const width = node.type === 'boss' ? 12 : 10;
-  const height = node.type === 'boss' ? 9 : 8;
+  const width = battleType === 'story' ? 24 : battleType === 'elite' ? 20 : 16;
+  const height = battleType === 'story' ? 16 : battleType === 'elite' ? 14 : 12;
 
+  const archetype: MapArchetypeId =
+    (step.archetype as MapArchetypeId) ??
+    rng.pick(CHAPTER_ARCHETYPES[chapter] ?? CHAPTER_ARCHETYPES[1]);
+
+  const baseTerrain: TerrainType = archetype === 'frozen_ridge' ? 'snow' : 'plains';
   const tiles: MapTile[][] = [];
   for (let y = 0; y < height; y++) {
     const row: MapTile[] = [];
     for (let x = 0; x < width; x++) {
-      row.push({ x, y, terrain: 'plains' });
+      row.push({ x, y, terrain: baseTerrain });
     }
     tiles.push(row);
   }
 
-  // Procedural Map Archetype (4 distinct medieval battlefield layouts!)
-  const archetype = rng.pick(['river_bridges', 'highland_pass', 'twin_forts', 'dark_woods'] as const);
-  let roadY = rng.int(2, height - 3);
+  // Frame north & south edges with dramatic mountain ridges
   for (let x = 0; x < width; x++) {
-    tiles[roadY][x].terrain = 'road';
-    if (x > 1 && x < width - 2 && rng.chance(30)) {
-      roadY = Math.max(1, Math.min(height - 2, roadY + rng.pick([-1, 1])));
-      tiles[roadY][x].terrain = 'road';
+    if (x < 2 || x >= width - 2 || rng.chance(70)) {
+      tiles[0][x].terrain = 'mountain';
+      tiles[height - 1][x].terrain = 'mountain';
     }
   }
 
+  // Primary road network (2 lanes on large maps, 1 winding road on skirmish)
+  const roadY1 = Math.max(2, Math.floor(height * 0.3));
+  const roadY2 = Math.min(height - 3, Math.floor(height * 0.72));
+  for (let x = 1; x < width - 1; x++) {
+    tiles[roadY1][x].terrain = 'road';
+    if (battleType !== 'skirmish' || archetype === 'river_bridges' || archetype === 'twin_forts') {
+      tiles[roadY2][x].terrain = 'road';
+    }
+  }
+  // Vertical connector roads
+  const connX1 = 3;
+  const connX2 = width - 4;
+  for (let y = Math.min(roadY1, roadY2); y <= Math.max(roadY1, roadY2); y++) {
+    tiles[y][connX1].terrain = 'road';
+    tiles[y][connX2].terrain = 'road';
+  }
+
+  // Paint specific archetype landmarks
   if (archetype === 'river_bridges') {
-    const riverX = rng.int(4, width - 4);
-    const bridge1 = roadY;
-    const bridge2 = roadY > height / 2 ? 1 : height - 2;
-    for (let y = 0; y < height; y++) {
-      tiles[y][riverX].terrain = y === bridge1 || y === bridge2 ? 'bridge' : 'water';
-    }
-  } else if (archetype === 'highland_pass') {
-    for (let x = 3; x < width - 3; x++) {
-      tiles[0][x].terrain = 'mountain';
-      tiles[height - 1][x].terrain = 'mountain';
-      if (tiles[1][x].terrain === 'plains') tiles[1][x].terrain = 'hill';
-      if (tiles[height - 2][x].terrain === 'plains') tiles[height - 2][x].terrain = 'hill';
-    }
-  } else if (archetype === 'twin_forts') {
-    tiles[1][Math.floor(width * 0.55)].terrain = 'fort';
-    tiles[height - 2][Math.floor(width * 0.65)].terrain = 'fort';
-    tiles[roadY][Math.floor(width * 0.45)].terrain = 'ruins';
-  } else {
-    // dark_woods
+    const riverX = Math.floor(width * 0.5);
     for (let y = 1; y < height - 1; y++) {
-      for (let x = 2; x < width - 2; x++) {
-        if (tiles[y][x].terrain === 'plains' && rng.chance(36)) {
+      tiles[y][riverX].terrain = y === roadY1 || y === roadY2 ? 'bridge' : 'water';
+      if (width >= 20) {
+        tiles[y][riverX + 1].terrain = y === roadY1 || y === roadY2 ? 'bridge' : 'water';
+      }
+    }
+  } else if (archetype === 'highland_pass' || archetype === 'canyon_ambush') {
+    for (let x = 4; x < width - 4; x++) {
+      tiles[1][x].terrain = 'mountain';
+      tiles[height - 2][x].terrain = 'mountain';
+      if (tiles[2][x].terrain === baseTerrain) tiles[2][x].terrain = 'hill';
+      if (tiles[height - 3][x].terrain === baseTerrain) tiles[height - 3][x].terrain = 'hill';
+    }
+    if (archetype === 'canyon_ambush') {
+      const midX = Math.floor(width / 2);
+      tiles[Math.floor(height / 2)][midX].terrain = 'ruins';
+      tiles[Math.floor(height / 2)][midX - 1].terrain = 'hill';
+      tiles[Math.floor(height / 2)][midX + 1].terrain = 'hill';
+    }
+  } else if (archetype === 'marsh_causeway') {
+    for (let y = 2; y < height - 2; y++) {
+      for (let x = 4; x < width - 4; x++) {
+        if (tiles[y][x].terrain === baseTerrain && rng.chance(48)) {
+          tiles[y][x].terrain = 'swamp';
+        }
+      }
+    }
+  } else if (archetype === 'dark_woods') {
+    for (let y = 1; y < height - 1; y++) {
+      for (let x = 3; x < width - 3; x++) {
+        if (tiles[y][x].terrain === baseTerrain && rng.chance(42)) {
           tiles[y][x].terrain = 'forest';
+        }
+      }
+    }
+  } else if (archetype === 'siege_breach' || archetype === 'cathedral_courtyard') {
+    const wallX = Math.floor(width * 0.62);
+    for (let y = 1; y < height - 1; y++) {
+      if (y !== roadY1 && y !== roadY2 && y !== Math.floor(height / 2)) {
+        tiles[y][wallX].terrain = archetype === 'siege_breach' ? 'mountain' : 'ruins';
+      } else {
+        tiles[y][wallX].terrain = 'road';
+      }
+    }
+    tiles[roadY1][wallX + 1].terrain = 'fort';
+    tiles[roadY2][wallX + 1].terrain = 'fort';
+  } else if (archetype === 'frozen_ridge') {
+    for (let y = 1; y < height - 1; y++) {
+      for (let x = 4; x < width - 4; x++) {
+        if (tiles[y][x].terrain === 'snow' && rng.chance(24)) {
+          tiles[y][x].terrain = rng.chance(55) ? 'hill' : 'forest';
         }
       }
     }
   }
 
-  // Scatter complementary tactical terrain
-  for (let y = 0; y < height; y++) {
-    for (let x = 2; x < width - 2; x++) {
-      if (tiles[y][x].terrain !== 'plains') continue;
+  // Scatter complementary tactical cover
+  for (let y = 1; y < height - 1; y++) {
+    for (let x = 3; x < width - 3; x++) {
+      if (tiles[y][x].terrain !== baseTerrain) continue;
       const roll = rng.next();
-      if (roll < 0.16) tiles[y][x].terrain = 'forest';
-      else if (roll < 0.25) tiles[y][x].terrain = 'hill';
-      else if (roll < 0.31) tiles[y][x].terrain = 'ruins';
-      else if (roll < 0.35 && y !== 0 && y !== height - 1) tiles[y][x].terrain = 'mountain';
+      if (roll < 0.14) tiles[y][x].terrain = 'forest';
+      else if (roll < 0.22) tiles[y][x].terrain = 'hill';
+      else if (roll < 0.28) tiles[y][x].terrain = 'ruins';
     }
   }
 
-  if (archetype !== 'twin_forts') {
-    const fortX = rng.int(Math.floor(width / 2), width - 3);
-    const fortY = rng.int(1, height - 2);
-    tiles[fortY][fortX].terrain = 'fort';
+  // Place 2-3 capturable Villages & 2 Strategic Forts!
+  const villageCount = battleType === 'skirmish' ? 2 : 3;
+  for (let v = 0; v < villageCount; v++) {
+    const vx = rng.int(4, width - 5);
+    const vy = v % 2 === 0 ? rng.int(1, Math.floor(height / 2) - 1) : rng.int(Math.floor(height / 2) + 1, height - 2);
+    if (tiles[vy][vx].terrain !== 'water' && tiles[vy][vx].terrain !== 'mountain') {
+      tiles[vy][vx].terrain = 'village';
+      tiles[vy][vx].owner = 'neutral';
+      tiles[vy][vx].captureGold = 45 + chapter * 10;
+    }
+  }
+  const fortX1 = Math.floor(width * 0.62);
+  const fortY1 = roadY1;
+  if (tiles[fortY1][fortX1].terrain !== 'water' && tiles[fortY1][fortX1].terrain !== 'mountain') {
+    tiles[fortY1][fortX1].terrain = 'fort';
+    tiles[fortY1][fortX1].owner = 'enemy';
+  }
+  if (battleType !== 'skirmish') {
+    const fortY2 = roadY2;
+    if (tiles[fortY2][fortX1].terrain !== 'water' && tiles[fortY2][fortX1].terrain !== 'mountain') {
+      tiles[fortY2][fortX1].terrain = 'fort';
+      tiles[fortY2][fortX1].owner = 'enemy';
+    }
   }
 
-  // 6-Act Strict Tier Ceiling aligned with 20-Level 3-Tier Promotion Pacing:
-  // - Act 1-2: Tier 1 (players build 7-8 unit Tier-1 squads!)
-  // - Act 3: Tier 1 Lv.14-19 -> Tier 2 only at Act 3 Boss (or Nightmare L4+)
-  // - Act 4: Tier 2 Lv.2-10 (matching players reaching ~T2 Lv.10-12 "2阶半")
-  // - Act 5: Tier 2 Lv.11-18 -> Tier 3 at Act 5 Boss
-  // - Act 6: Tier 2-3 climax (matching player Tier-3 apex squads!)
+  // Player Deployment Zones (West edge, x=1..3)
+  const deploymentZones: Array<{ x: number; y: number }> = [];
+  for (let x = 1; x <= 3 && deploymentZones.length < 10; x++) {
+    for (let y = 2; y < height - 2 && deploymentZones.length < 10; y++) {
+      const t = tiles[y][x].terrain;
+      if (t === 'water' || t === 'mountain') continue;
+      if ((x + y) % 2 === 0 || deploymentZones.length < 8) {
+        deploymentZones.push({ x, y });
+        tiles[y][x].isDeploymentZone = true;
+      }
+    }
+  }
+
+  // Strict 6-Chapter Enemy Tier & Level Scaling
   const maxTier: 1 | 2 | 3 =
-    node.act >= 6
+    chapter >= 6
       ? 3
-      : node.act === 5
-      ? node.type === 'boss' || (difficulty === 'nightmare' && node.layer >= 4)
+      : chapter === 5
+      ? battleType === 'story' || (difficulty === 'nightmare' && step.index >= 5)
         ? 3
         : 2
-      : node.act === 4
+      : chapter === 4
       ? 2
-      : node.act === 3
-      ? node.type === 'boss' || (difficulty !== 'standard' && node.layer >= 4)
-        ? 2
-        : 1
-      : node.act === 2
-      ? difficulty === 'nightmare' && node.type === 'boss'
+      : chapter === 3
+      ? battleType === 'story' || (difficulty !== 'standard' && step.index >= 5)
         ? 2
         : 1
       : 1;
 
-  // Prefer enemy-exclusive classes (75%) + occasional shared classes (25%, using dedicated enemy PNGs!)
+  const baseLevel =
+    chapter === 1
+      ? Math.min(7, 1 + Math.floor(step.index * 0.75))
+      : chapter === 2
+      ? Math.min(14, 7 + Math.floor(step.index * 0.85))
+      : chapter === 3
+      ? Math.min(19, 13 + Math.floor(step.index * 0.8))
+      : chapter === 4
+      ? Math.min(11, 2 + Math.floor(step.index * 1.1))
+      : chapter === 5
+      ? Math.min(19, 11 + Math.floor(step.index * 1.0))
+      : Math.min(15, 4 + Math.floor(step.index * 1.3));
+  const enemyLevel = Math.max(1, Math.min(20, baseLevel + cfg.levelOffset));
+
   const allClasses = classRegistry.getAll();
   const buildPool = (roles: ClassDef['role'][]) => {
     const matching = allClasses.filter(
       (c) => roles.includes(c.role) && c.tier <= maxTier && !c.tags.includes('boss')
     );
-    const exclusive = matching.filter((c) => c.enemyOnly);
-    const shared = matching.filter((c) => !c.enemyOnly);
-    return { exclusive, shared, all: matching };
+    const highTier = matching.filter((c) => c.tier === maxTier);
+    const preferred = highTier.length > 0 ? highTier : matching;
+    const exclusive = preferred.filter((c) => c.enemyOnly);
+    const shared = preferred.filter((c) => !c.enemyOnly);
+    return { exclusive, shared, all: preferred };
   };
-
   const frontPools = buildPool(['vanguard', 'striker', 'cavalry']);
   const backPools = buildPool(['ranged', 'arcane', 'support']);
-  const bossPool = allClasses.filter((c) => c.tags.includes('boss'));
-
   const pickFromPool = (pools: ReturnType<typeof buildPool>): ClassDef => {
-    if (pools.exclusive.length > 0 && (pools.shared.length === 0 || rng.chance(76))) {
+    if (pools.exclusive.length > 0 && (pools.shared.length === 0 || rng.chance(72))) {
       return rng.pick(pools.exclusive);
     }
     if (pools.shared.length > 0) return rng.pick(pools.shared);
     return rng.pick(pools.all.length > 0 ? pools.all : allClasses);
   };
 
-  // Smooth 6-Act Squad Count Scaling
-  const nightmareBonusSquad = difficulty === 'nightmare' ? 1 : 0;
+  // Multi-Squad Enemy Counts (3-5 skirmish, 5-7 elite + nightmare bonus)
+  const nightmareBonus = difficulty === 'nightmare' ? 1 : 0;
   const squadCount =
-    (node.type === 'boss'
-      ? node.act <= 2
-        ? 3
-        : 4
-      : node.type === 'elite'
-      ? node.act <= 2 && difficulty === 'standard'
-        ? 2
-        : 3
-      : node.act === 1
-      ? 2
-      : node.act === 2
-      ? node.layer >= 4
-        ? 3
-        : 2
-      : node.act <= 4
-      ? 3
-      : node.layer >= 3
-      ? 4
-      : 3) + nightmareBonusSquad;
+    (battleType === 'elite'
+      ? Math.min(7, 4 + Math.ceil(chapter * 0.5))
+      : Math.min(5, 2 + Math.ceil(chapter * 0.55))) + nightmareBonus;
 
-  // Smooth 6-Act Enemy Level Scaling (20-Level Tier System!)
-  // Act 1: T1 Lv.1-7 | Act 2: T1 Lv.8-14 | Act 3: T1 Lv.14-19 (Boss T2 Lv.2)
-  // Act 4: T2 Lv.2-10 | Act 5: T2 Lv.11-18 (Boss T3 Lv.2) | Act 6: T3 Lv.5-14
-  const baseLevel =
-    node.act === 1
-      ? Math.min(7, 1 + node.layer + (node.type === 'boss' ? 1 : 0))
-      : node.act === 2
-      ? Math.min(15, 7 + node.layer + (node.type === 'elite' ? 1 : 0))
-      : node.act === 3
-      ? node.type === 'boss'
-        ? 2
-        : Math.min(19, 13 + node.layer)
-      : node.act === 4
-      ? Math.min(11, 2 + Math.floor(node.layer * 1.3) + (node.type === 'boss' ? 1 : 0))
-      : node.act === 5
-      ? node.type === 'boss'
-        ? 2
-        : Math.min(19, 11 + Math.floor(node.layer * 1.3))
-      : Math.min(16, 4 + Math.floor(node.layer * 1.5) + (node.type === 'boss' ? 2 : 0));
-
-  const enemyLevel = Math.max(1, Math.min(20, baseLevel + cfg.levelOffset));
+  // Synchronized Squad Size Cap (2-4 in Ch.1 -> 4-5 in Ch.3-4 -> 5-6 in Ch.5-6)
+  const unitCountForSquad = (sIdx: number): number => {
+    if (chapter === 1) {
+      if (step.index === 0) return sIdx === 0 ? 3 : 2;
+      return Math.min(4, (battleType === 'elite' ? 3 : 2) + (sIdx < 2 ? 1 : 0));
+    }
+    if (chapter === 2) return Math.min(4, 3 + (sIdx < 2 || battleType === 'elite' ? 1 : 0));
+    if (chapter === 3) return Math.min(5, 4 + (battleType === 'elite' && sIdx === 0 ? 1 : 0));
+    if (chapter === 4) return Math.min(5, 4 + (sIdx < 2 || battleType === 'elite' ? 1 : 0));
+    return Math.min(6, 5 + (battleType === 'elite' || sIdx === 0 ? 1 : 0));
+  };
 
   const enemySquads: Squad[] = [];
   const enemyUnits: Record<string, UnitInstance> = {};
   const occupiedEnemyPos = new Set<string>();
-  let bossSquadId: string | undefined;
-
   const squadTitles = [
     '灰烬劫掠团',
     '白骨盾卫营',
     '黑鸦斥候队',
-    '血月异端教团',
-    '荒原盗猎营',
-    '铁冠雇佣连',
+    '血月秘术营',
+    '荒原狙杀连',
+    '铁冠处刑营',
+    '深渊重骑团',
   ];
+  const aiRoles: SquadAiRole[] = ['guard', 'aggressive', 'flank', 'aggressive', 'guard', 'flank', 'aggressive'];
 
   for (let s = 0; s < squadCount; s++) {
-    const isBossSquad = node.type === 'boss' && s === 0;
-
-    // Smooth Unit Count per Squad (Act 1 accounts for 4-hero opening scaling into 7-8 T1 squads!)
-    let unitCount: number;
-    if (isBossSquad) {
-      unitCount = Math.min(7, 3 + Math.ceil(node.act * 0.7));
-    } else if (node.type === 'elite') {
-      unitCount = Math.min(
-        7,
-        (node.act === 1 ? 3 : 3 + Math.floor(node.act * 0.65)) +
-          (difficulty === 'nightmare' ? 1 : 0)
-      );
-    } else if (node.act === 1) {
-      unitCount =
-        (node.layer === 0 ? 2 : node.layer <= 2 ? 2 : 3) +
-        (difficulty === 'nightmare' ? 1 : 0);
-    } else if (node.act === 2) {
-      unitCount = Math.min(6, (node.layer <= 2 ? 3 : 4) + (difficulty === 'nightmare' ? 1 : 0));
-    } else if (node.act === 3) {
-      unitCount = Math.min(7, 4 + (s === 0 ? 1 : 0) + (difficulty === 'nightmare' ? 1 : 0));
-    } else {
-      unitCount = Math.min(7, 4 + Math.floor((node.act - 2) / 2) + (s === 0 ? 1 : 0) + (difficulty === 'nightmare' ? 1 : 0));
-    }
-
+    const count = unitCountForSquad(s);
     const sqUnits: UnitInstance[] = [];
     const usedCells = new Set<string>();
 
-    const placeSlot = (
-      preferredCols: GridCol[],
-      pools: ReturnType<typeof buildPool>,
-      forcedClass?: ClassDef
-    ) => {
-      const cls = forcedClass ?? pickFromPool(pools);
-      for (const col of preferredCols) {
-        const rows = rng.shuffle([0, 1, 2] as GridRow[]);
-        for (const row of rows) {
-          const key = `${row}_${col}`;
+    const placeSlot = (preferredCols: GridCol[], pools: ReturnType<typeof buildPool>) => {
+      const cls = pickFromPool(pools);
+      const raw = createUnitInstance(cls.id, enemyLevel, {
+        faction: 'enemy',
+        seedIndex: rng.int(1, 300) + s * 13,
+      });
+      const scaled = applyDifficultyScalingToEnemyUnit(raw, difficulty, chapter);
+      for (const c of preferredCols) {
+        for (const r of [1, 0, 2] as GridRow[]) {
+          const key = `${r},${c}`;
           if (!usedCells.has(key)) {
             usedCells.add(key);
-            const raw = createUnitInstance(cls.id, enemyLevel + (forcedClass ? 1 : 0), {
-              id: `eunit_${node.id}_${s}_${sqUnits.length}`,
-              name: forcedClass ? cls.name : undefined,
-              faction: 'enemy',
-              row,
-              col,
-              seedIndex: rng.int(0, 99),
-            });
-            const scaled = applyDifficultyScalingToEnemyUnit(raw, difficulty, node.act);
+            scaled.row = r;
+            scaled.col = c;
             sqUnits.push(scaled);
             enemyUnits[scaled.id] = scaled;
             return;
@@ -668,131 +941,109 @@ export function generateTacticalEncounter(
       }
     };
 
-    if (isBossSquad && bossPool.length > 0) {
-      const bossCls =
-        node.act === 2 && bossPool.some((b) => b.id === 'lich_archon')
-          ? bossPool.find((b) => b.id === 'lich_archon')!
-          : rng.pick(bossPool);
-      placeSlot([2, 1], frontPools, bossCls);
-    }
+    const frontNum = Math.ceil(count / 2);
+    const backNum = count - frontNum;
+    for (let f = 0; f < frontNum; f++) placeSlot([2, 1], frontPools);
+    for (let b = 0; b < backNum; b++) placeSlot([0, 1], backPools);
 
-    const frontCount = Math.max(1, Math.ceil((unitCount - sqUnits.length) * 0.55));
-    for (let i = 0; i < frontCount && sqUnits.length < unitCount; i++) {
-      placeSlot([2, 1], frontPools);
-    }
-    while (sqUnits.length < unitCount) {
-      placeSlot([0, 1], backPools.all.length > 0 ? backPools : frontPools);
-    }
-
-    // Place squad on right half of map
-    let mx = width - 2;
-    let my = Math.min(height - 2, 1 + s * 2);
-    for (let tries = 0; tries < 40; tries++) {
-      const cx = isBossSquad ? width - 2 : rng.int(Math.floor(width * 0.56), width - 1);
+    let ex = width - 2;
+    let ey = Math.floor(height / 2);
+    for (let tries = 0; tries < 60; tries++) {
+      const cx = rng.int(Math.floor(width * 0.48), width - 2);
       const cy = rng.int(1, height - 2);
-      const key = `${cx},${cy}`;
-      if (
-        !occupiedEnemyPos.has(key) &&
-        tiles[cy][cx].terrain !== 'water' &&
-        tiles[cy][cx].terrain !== 'mountain'
-      ) {
-        mx = cx;
-        my = cy;
+      const t = tiles[cy][cx].terrain;
+      if (t !== 'water' && t !== 'mountain' && !occupiedEnemyPos.has(`${cx},${cy}`)) {
+        ex = cx;
+        ey = cy;
         break;
       }
     }
-    occupiedEnemyPos.add(`${mx},${my}`);
-
-    const sqId = `esquad_${node.id}_${s}`;
-    if (isBossSquad) {
-      bossSquadId = sqId;
-      tiles[my][mx].terrain = 'fort';
-      tiles[my][mx].isObjective = true;
-    }
+    occupiedEnemyPos.add(`${ex},${ey}`);
 
     enemySquads.push({
-      id: sqId,
-      name: isBossSquad ? `${sqUnits[0].name}亲卫军` : rng.pick(squadTitles),
+      id: `esquad_${step.id}_${s}`,
+      name: `${squadTitles[(s + chapter) % squadTitles.length]} ${s + 1}号`,
       faction: 'enemy',
-      leaderUnitId: sqUnits[0].id,
+      leaderUnitId: sqUnits[0]?.id ?? '',
       unitIds: sqUnits.map((u) => u.id),
-      maxLeadership: 99,
-      mapX: mx,
-      mapY: my,
+      maxLeadership: 100,
+      mapX: ex,
+      mapY: ey,
+      homeX: ex,
+      homeY: ey,
+      aiRole: aiRoles[s % aiRoles.length],
       hasMoved: false,
       hasActed: false,
       morale: 100,
-      bannerColor: isBossSquad ? '#991b1b' : '#7c2d12',
+      bannerColor: battleType === 'elite' ? '#6b1d1d' : '#4a1d1d',
     });
   }
 
-  // Deploy up to 12 player squads cleanly on left side without overlap
-  const deployedSquadPositions: Record<string, { x: number; y: number }> = {};
-  const preferredCols = [1, 2, 0, 3];
-  const usedSpawn = new Set<string>();
-  const rowOrder = [
-    roadY,
-    Math.max(0, roadY - 1),
-    Math.min(height - 1, roadY + 1),
-    Math.max(0, roadY - 2),
-    Math.min(height - 1, roadY + 2),
-    0,
-    height - 1,
-    1,
-    height - 2,
-    2,
-    3,
-    4,
-  ];
-  const uniqueRows = Array.from(new Set(rowOrder)).filter((r) => r >= 0 && r < height);
+  // Optional Elite Reinforcement Wave if 'reinforcement' affix rolled
+  const reinforcements: ReinforcementWave[] = [];
+  if (affixes.includes('reinforcement') && enemySquads.length > 0) {
+    const sampleSq = enemySquads[enemySquads.length - 1];
+    reinforcements.push({
+      turn: 3,
+      announcement: '精英词缀【后备增援】触发：敌军增援部队从东侧驿道驰援！',
+      triggered: false,
+      enemies: [
+        {
+          squadName: '精英增援突击营',
+          aiRole: 'flank',
+          mapX: width - 2,
+          mapY: roadY1,
+          units: sampleSq.unitIds.map((uid) => {
+            const u = enemyUnits[uid];
+            return {
+              classId: u.classId,
+              level: enemyLevel,
+              row: (u.row ?? 1) as GridRow,
+              col: (u.col ?? 2) as GridCol,
+            };
+          }),
+        },
+      ],
+    });
+  }
 
-  playerSquads.forEach((sq, idx) => {
-    let placed = false;
-    for (const cx of preferredCols) {
-      if (placed) break;
-      for (const cy of uniqueRows) {
-        const key = `${cx},${cy}`;
-        if (usedSpawn.has(key)) continue;
-        if (tiles[cy][cx].terrain === 'water' || tiles[cy][cx].terrain === 'mountain') {
-          if (idx < 4) {
-            tiles[cy][cx].terrain = 'plains';
-          } else {
-            continue;
-          }
-        }
-        usedSpawn.add(key);
-        deployedSquadPositions[sq.id] = { x: cx, y: cy };
-        placed = true;
-        break;
-      }
-    }
-    if (!placed) {
-      deployedSquadPositions[sq.id] = { x: 0, y: idx % height };
-    }
+  const deploymentCap = getChapterDeploymentCap(chapter, battleType, bonusDeployCap);
+  const eligiblePlayerSquads = playerSquads.filter((s) => s.unitIds.length > 0);
+  const initialDeployed = eligiblePlayerSquads.slice(0, deploymentCap);
+  const deployedSquadPositions: Record<string, { x: number; y: number }> = {};
+  initialDeployed.forEach((sq, i) => {
+    const sp = deploymentZones[i % deploymentZones.length] ?? { x: 1, y: 2 + i };
+    deployedSquadPositions[sq.id] = { x: sp.x, y: sp.y };
   });
 
   return {
     map: {
-      id: `proc_${node.id}`,
-      title: node.title,
-      subtitle:
-        node.type === 'boss'
-          ? '讨伐敌军统帅以突破本幕防线'
-          : '歼灭全部敌方战团以夺取战利品',
-      act: node.act,
-      nodeType: node.type,
+      id: `map_${step.id}_${step.seed}`,
+      title: step.title,
+      subtitle: `${MAP_ARCHETYPE_LABELS[archetype]}（${width}×${height}）· ${
+        affixes.length > 0
+          ? `精英词缀：${affixes.map((a) => ELITE_AFFIX_METADATA[a].name).join(' / ')}`
+          : '全歼敌军即可获胜，占领村庄可获军费与疗伤补给'
+      }`,
+      act: chapter,
+      chapter,
+      battleType,
+      nodeType: battleType === 'story' ? 'boss' : battleType,
       width,
       height,
       tiles,
       turn: 1,
-      phase: 'player',
-      objective: node.type === 'boss' ? 'defeat_boss' : 'rout',
-      bossSquadId,
+      phase: 'deploy',
+      objective: 'rout',
+      deploymentCap,
+      deploymentZones,
+      affixes,
+      reinforcements,
       enemySquads,
       enemyUnits,
-      playerSquadsDeployed: playerSquads.map((s) => s.id),
+      playerSquadsDeployed: initialDeployed.map((s) => s.id),
       battleLog: [
-        `战局开始：${node.title}（${cfg.name} · 程序化遭遇战 #${node.seed}）`,
+        `战前部署：${step.title}（${cfg.name} · 出战名额 ${deploymentCap} 队）`,
       ],
       isCustomStage: false,
     },
@@ -802,29 +1053,28 @@ export function generateTacticalEncounter(
 
 function pickWeightedRelicIds(
   rng: SeededRNG,
-  act: number,
-  nodeType: CampaignNodeType,
+  chapter: number,
+  isHigh: boolean,
   ownedRelicIds: readonly string[],
   count = 3
 ): string[] {
   const avail = relicRegistry.getAll().filter((r) => !ownedRelicIds.includes(r.id));
   if (avail.length === 0) return [];
 
-  const isHigh = nodeType === 'elite' || nodeType === 'boss';
   const weights: Record<'common' | 'rare' | 'legendary', number> =
-    act >= 5
+    chapter >= 5
       ? isHigh
         ? { common: 0, rare: 35, legendary: 65 }
         : { common: 5, rare: 45, legendary: 50 }
-      : act >= 4
+      : chapter >= 4
       ? isHigh
         ? { common: 5, rare: 45, legendary: 50 }
         : { common: 15, rare: 50, legendary: 35 }
-      : act === 3
+      : chapter === 3
       ? isHigh
         ? { common: 10, rare: 55, legendary: 35 }
         : { common: 30, rare: 55, legendary: 15 }
-      : act === 2
+      : chapter === 2
       ? isHigh
         ? { common: 20, rare: 60, legendary: 20 }
         : { common: 50, rare: 42, legendary: 8 }
@@ -852,45 +1102,39 @@ function pickWeightedRelicIds(
   return picked;
 }
 
-export function generateVictoryReward(
-  node: CampaignNode,
+export function generateChapterVictoryReward(
+  step: ChapterStep,
   ownedRelicIds: readonly string[],
   difficulty: DifficultyLevel = 'standard',
   playerMaxTier: 1 | 2 | 3 = 1,
   customRewardGold?: number
 ): VictoryReward {
-  const rng = new SeededRNG(node.seed + 4242);
+  const rng = new SeededRNG(step.seed + 4242);
   const cfg = DIFFICULTY_CONFIGS[difficulty];
+  const chapter = step.chapter;
+  const isStory = step.type === 'story_battle';
+  const isElite = step.type === 'elite';
+
   const baseGold =
     customRewardGold ??
-    (node.type === 'boss'
-      ? 185 + node.act * 60
-      : node.type === 'elite'
-      ? 120 + node.act * 45
-      : 75 + node.act * 32);
+    (isStory ? 220 + chapter * 75 : isElite ? 150 + chapter * 45 : 90 + chapter * 30);
   const gold = Math.round(baseGold * cfg.goldMult);
 
-  // Calibrated 6-Act XP Curve (20-Level Tiers):
-  // - Act 1..Act 3 pre-Boss (~12.5 battles) -> T1 Lv.20 (Promote to T2!)
-  // - Act 4 Boss (~5.5 battles as T2) -> T2 Lv.11-12 ("2阶半"!)
-  // - Act 5 pre-Boss (~9 battles as T2) -> T2 Lv.20 (Promote to T3!)
-  // - Act 6 climax -> T3 Lv.12-16
+  // Calibrated for 6 battles/chapter across 6 chapters (36 battles total):
+  // - Ch.1..Ch.3 pre-Story (~17 battles) -> T1 Lv.20 (Promote to T2!)
+  // - Ch.4 Story (~7 battles as T2) -> T2 Lv.10-12 ("2阶半"!)
+  // - Ch.5 pre-Story (~12 battles as T2) -> T2 Lv.20 (Promote to T3!)
+  // - Ch.6 Final Story -> T3 Lv.12-16
   const xpPerUnit =
-    (node.type === 'boss' ? 235 : node.type === 'elite' ? 195 : 160) + (node.act - 1) * 42;
+    (isStory ? 185 : isElite ? 150 : 120) + (chapter - 1) * 32;
 
-  // Recruit Tier Pacing aligned with 6-Act Player Promotion Timing:
-  // - Act 1-2 & Act 3 L0-L3: Tier 1 (build 7-8 unit Tier-1 squads!)
-  // - Act 3 L4+ / Act 3 Boss / Act 4 / Act 5 L0-L3: Tier 2 unlocked
-  // - Act 5 L4+ / Act 5 Boss / Act 6: Tier 3 unlocked
   const unlockTier3 =
-    playerMaxTier >= 3 ||
-    node.act >= 6 ||
-    (node.act === 5 && (node.layer >= 4 || node.type === 'boss'));
+    playerMaxTier >= 3 || chapter >= 6 || (chapter === 5 && step.index >= 6);
   const unlockTier2 =
     unlockTier3 ||
     playerMaxTier >= 2 ||
-    node.act >= 4 ||
-    (node.act === 3 && (node.layer >= 4 || node.type === 'boss'));
+    chapter >= 4 ||
+    (chapter === 3 && step.index >= 6);
 
   const playable = classRegistry.getAll().filter((c) => !c.enemyOnly);
   const t1 = playable.filter((c) => c.tier === 1);
@@ -909,20 +1153,12 @@ export function generateVictoryReward(
 
   if (unlockTier3) {
     pickUnique(t3);
-    if (node.act >= 6 || node.type === 'boss') {
-      pickUnique(t3);
-    } else {
-      pickUnique(t2);
-    }
+    pickUnique(chapter >= 6 || isStory ? t3 : t2);
     pickUnique(t2.length > 0 ? t2 : t3);
   } else if (unlockTier2) {
     pickUnique(t2);
-    if (node.act >= 4 || node.type === 'boss') {
-      pickUnique(t2);
-    } else {
-      pickUnique(t1);
-    }
-    pickUnique(node.act >= 5 ? t2 : t1);
+    pickUnique(chapter >= 4 || isStory ? t2 : t1);
+    pickUnique(chapter >= 5 ? t2 : t1);
   } else {
     for (let i = 0; i < 3; i++) pickUnique(t1);
   }
@@ -930,20 +1166,20 @@ export function generateVictoryReward(
   const recruitChoices = pickedClasses.map((cls, i) => {
     const startLvl =
       cls.tier === 3
-        ? Math.min(12, Math.max(1, (node.act - 5) * 4 + Math.floor(node.layer / 2)))
+        ? Math.min(12, Math.max(1, (chapter - 5) * 4 + Math.floor(step.index / 2)))
         : cls.tier === 2
-        ? Math.min(16, Math.max(1, (node.act - 3) * 6 + Math.floor(node.layer * 0.9)))
-        : Math.min(18, Math.max(1, (node.act - 1) * 6 + node.layer + 1));
+        ? Math.min(16, Math.max(1, (chapter - 3) * 6 + Math.floor(step.index * 0.8)))
+        : Math.min(18, Math.max(1, (chapter - 1) * 6 + Math.floor(step.index * 0.8) + 1));
     return createUnitInstance(cls.id, startLvl, {
       faction: 'player',
       seedIndex: rng.int(1, 200) + i,
     });
   });
 
-  // Drop relics on Elite, Boss, AND Layer 4+ Skirmishes (weighted by Act rarity!)
+  // Drop relics on Elite, Story Battles, and late-chapter skirmish #4 (index === 6)
   let relicChoices: string[] = [];
-  if (node.type === 'elite' || node.type === 'boss' || node.layer >= 4) {
-    relicChoices = pickWeightedRelicIds(rng, node.act, node.type, ownedRelicIds, 3);
+  if (isElite || isStory || step.index === 6) {
+    relicChoices = pickWeightedRelicIds(rng, chapter, isElite || isStory, ownedRelicIds, 3);
   }
 
   return {
@@ -953,22 +1189,23 @@ export function generateVictoryReward(
     relicChoices,
     claimedRecruit: false,
     claimedRelic: relicChoices.length === 0,
-    isActBoss: node.type === 'boss',
+    isActBoss: isStory,
   };
 }
 
 export function generateShopOffers(
-  act: number,
+  chapter: number,
   seed: number,
   ownedRelicIds: readonly string[],
-  layer = 1,
-  playerMaxTier: 1 | 2 | 3 = 1
+  stepIndex = 2,
+  playerMaxTier: 1 | 2 | 3 = 1,
+  bonusDeployCap = 0
 ): ShopOffer[] {
   const rng = new SeededRNG(seed + 888);
   const offers: ShopOffer[] = [];
 
-  const unlockTier3 = playerMaxTier >= 3 || act >= 6 || (act === 5 && layer >= 4);
-  const unlockTier2 = unlockTier3 || playerMaxTier >= 2 || act >= 4 || (act === 3 && layer >= 4);
+  const unlockTier3 = playerMaxTier >= 3 || chapter >= 6 || (chapter === 5 && stepIndex >= 6);
+  const unlockTier2 = unlockTier3 || playerMaxTier >= 2 || chapter >= 4 || (chapter === 3 && stepIndex >= 6);
 
   const playable = classRegistry.getAll().filter((c) => !c.enemyOnly);
   const t1 = playable.filter((c) => c.tier === 1);
@@ -987,13 +1224,12 @@ export function generateShopOffers(
 
   if (unlockTier3) {
     pickUnique(t3);
-    pickUnique(act >= 6 ? t3 : t2);
+    pickUnique(chapter >= 6 ? t3 : t2);
     pickUnique(t2);
   } else if (unlockTier2) {
     pickUnique(t2);
-    if (act >= 4) pickUnique(t2);
-    else pickUnique(t1);
-    pickUnique(act >= 5 ? t2 : t1);
+    pickUnique(chapter >= 4 ? t2 : t1);
+    pickUnique(chapter >= 5 ? t2 : t1);
   } else {
     for (let i = 0; i < 3; i++) pickUnique(t1);
   }
@@ -1001,10 +1237,10 @@ export function generateShopOffers(
   pickedClasses.forEach((cls, idx) => {
     const startLvl =
       cls.tier === 3
-        ? Math.min(12, Math.max(1, (act - 5) * 4 + Math.floor(layer / 2)))
+        ? Math.min(12, Math.max(1, (chapter - 5) * 4 + Math.floor(stepIndex / 2)))
         : cls.tier === 2
-        ? Math.min(16, Math.max(1, (act - 3) * 6 + Math.floor(layer * 0.9)))
-        : Math.min(18, Math.max(1, (act - 1) * 6 + layer + 1));
+        ? Math.min(16, Math.max(1, (chapter - 3) * 6 + Math.floor(stepIndex * 0.8)))
+        : Math.min(18, Math.max(1, (chapter - 1) * 6 + Math.floor(stepIndex * 0.8) + 1));
     const unit = createUnitInstance(cls.id, startLvl, {
       faction: 'player',
       seedIndex: rng.int(1, 500) + idx,
@@ -1012,13 +1248,13 @@ export function generateShopOffers(
     offers.push({
       id: `shop_unit_${idx}`,
       kind: 'unit',
-      price: cls.recruitCost + (act - 1) * 8,
+      price: cls.recruitCost + (chapter - 1) * 8,
       purchased: false,
       unit,
     });
   });
 
-  const relicIdsPicked = pickWeightedRelicIds(rng, act, 'merchant', ownedRelicIds, 2);
+  const relicIdsPicked = pickWeightedRelicIds(rng, chapter, false, ownedRelicIds, 2);
   relicIdsPicked.forEach((rId, idx) => {
     const relic = relicRegistry.get(rId);
     if (!relic) return;
@@ -1031,13 +1267,31 @@ export function generateShopOffers(
     });
   });
 
-  offers.push({
-    id: 'shop_leadership',
-    kind: 'leadership',
-    price: 65 + (act - 1) * 10,
-    purchased: false,
-    leadershipAmount: 6,
-  });
+  // Offer either +1 Deployment Cap commission (Ch.2+ if not maxed) or +2 Global Leadership scroll!
+  if (chapter >= 2 && bonusDeployCap < 2 && stepIndex >= 7) {
+    offers.push({
+      id: 'shop_deploy_cap',
+      kind: 'deploy_cap',
+      price: 120 + (chapter - 2) * 20,
+      purchased: false,
+      deployCapAmount: 1,
+    });
+  } else {
+    offers.push({
+      id: 'shop_leadership',
+      kind: 'leadership',
+      price: 75 + (chapter - 1) * 12,
+      purchased: false,
+      leadershipAmount: 2,
+    });
+  }
 
   return offers;
+}
+
+export function getAliveSquadCount(
+  squads: Squad[],
+  unitsById: Record<string, UnitInstance>
+): number {
+  return squads.filter((sq) => getSquadHpSummary(sq, unitsById).aliveCount > 0).length;
 }

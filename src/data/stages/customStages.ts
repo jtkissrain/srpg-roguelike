@@ -1,945 +1,897 @@
 // ============================================================================
-// Curated Custom Stage Registry (18 Balanced Stages across Acts 1-6)
+// Curated Big-Map Story Battles (6 Chapters, 24x16 -> 30x20)
+// + 6 Curated Random-Pool Skirmish/Elite Templates (16x12 -> 20x14)
 // ============================================================================
-// 每幕包含 3 个精心设计的关键节点关（开局遭遇战 / 中段精锐战 / 关隘 Boss 战），
-// 其余节点继续由程序化遭遇战生成器自动构建，兼具剧情战役节奏与肉鸽随机重玩性。
-// 您也可在游戏内「永久数据工坊」中自由编辑、覆盖或新增更多自定义关卡！
+// ASCII Legend:
+// . plains | F forest | H hill | R road | U ruins | C fort | B bridge
+// W water  | M mountain | V village | K stronghold | S swamp | I snow
 
-import type { CustomStageDef } from '../../engine/types';
+import type { CustomStageDef, CustomStageEnemySpec, GridCol, GridRow } from '../../engine/types';
+
+function makeGrid(width: number, height: number, fill = '.'): string[][] {
+  return Array.from({ length: height }, () => Array.from({ length: width }, () => fill));
+}
+
+function paintRect(grid: string[][], x1: number, y1: number, x2: number, y2: number, ch: string) {
+  for (let y = Math.max(0, y1); y <= Math.min(grid.length - 1, y2); y++) {
+    for (let x = Math.max(0, x1); x <= Math.min(grid[0].length - 1, x2); x++) {
+      grid[y][x] = ch;
+    }
+  }
+}
+
+function paintPoints(grid: string[][], pts: Array<[number, number]>, ch: string) {
+  for (const [x, y] of pts) {
+    if (y >= 0 && y < grid.length && x >= 0 && x < grid[0].length) {
+      grid[y][x] = ch;
+    }
+  }
+}
+
+function toLayout(grid: string[][]): string[] {
+  return grid.map((r) => r.join(''));
+}
+
+function mkUnit(
+  classId: string,
+  level: number,
+  row: GridRow,
+  col: GridCol,
+  name?: string
+): CustomStageEnemySpec['units'][number] {
+  return { classId, level, row, col, ...(name ? { name } : {}) };
+}
+
+// ---------- Chapter 1 Story Map (24x16): Ashfront Dual-Bridge Stronghold ----------
+function buildCh1StoryLayout(): string[] {
+  const g = makeGrid(24, 16, '.');
+  // Mountain borders north & south
+  paintRect(g, 0, 0, 23, 0, 'M');
+  paintRect(g, 0, 15, 23, 15, 'M');
+  paintPoints(g, [[0, 1], [1, 1], [22, 1], [23, 1], [0, 14], [1, 14], [22, 14], [23, 14]], 'M');
+  // River splitting map vertically around x=11..12
+  paintRect(g, 11, 1, 12, 14, 'W');
+  // Two horizontal roads & twin stone bridges
+  paintRect(g, 1, 4, 21, 4, 'R');
+  paintRect(g, 1, 11, 21, 11, 'R');
+  paintRect(g, 4, 4, 4, 11, 'R');
+  paintRect(g, 16, 4, 16, 11, 'R');
+  paintRect(g, 20, 4, 20, 11, 'R');
+  paintPoints(g, [[11, 4], [12, 4], [11, 11], [12, 11]], 'B');
+  // Forests, hills, ruins
+  paintRect(g, 6, 1, 9, 3, 'F');
+  paintRect(g, 6, 6, 8, 9, 'F');
+  paintRect(g, 14, 1, 17, 2, 'F');
+  paintRect(g, 14, 12, 18, 14, 'F');
+  paintPoints(g, [[8, 2], [9, 7], [9, 8], [15, 6], [15, 9], [18, 5], [18, 10]], 'H');
+  paintPoints(g, [[7, 12], [14, 7], [17, 8]], 'U');
+  // Forts & 3 Capturable Villages & Enemy Stronghold
+  paintPoints(g, [[13, 4], [13, 11], [18, 7]], 'C');
+  paintPoints(g, [[5, 2], [9, 13], [16, 2]], 'V');
+  paintPoints(g, [[21, 7]], 'K');
+  g[7][20] = 'R';
+  return toLayout(g);
+}
+
+// ---------- Chapter 2 Story Map (26x16): Bone Crossing Marsh & Crypt ----------
+function buildCh2StoryLayout(): string[] {
+  const g = makeGrid(26, 16, '.');
+  paintRect(g, 0, 0, 25, 0, 'M');
+  paintRect(g, 0, 15, 25, 15, 'M');
+  // Marshlands in center
+  paintRect(g, 8, 5, 15, 10, 'S');
+  paintRect(g, 10, 1, 14, 3, 'S');
+  paintRect(g, 11, 12, 16, 14, 'S');
+  // Dry ancient causeway roads
+  paintRect(g, 1, 3, 23, 3, 'R');
+  paintRect(g, 1, 8, 23, 8, 'R');
+  paintRect(g, 1, 12, 23, 12, 'R');
+  paintRect(g, 6, 3, 6, 12, 'R');
+  paintRect(g, 18, 3, 18, 12, 'R');
+  paintRect(g, 23, 3, 23, 12, 'R');
+  // Ruins, hills & dark woods
+  paintRect(g, 19, 5, 22, 10, 'U');
+  g[8][19] = 'R'; g[8][20] = 'R'; g[8][21] = 'R'; g[8][22] = 'R';
+  paintPoints(g, [[7, 2], [7, 13], [16, 2], [16, 13], [17, 6], [17, 10]], 'H');
+  paintRect(g, 3, 1, 5, 2, 'F');
+  paintRect(g, 3, 13, 5, 14, 'F');
+  // Capturable Villages, Forts, Boss Crypt Stronghold
+  paintPoints(g, [[6, 1], [15, 14], [20, 2]], 'V');
+  paintPoints(g, [[12, 8], [18, 3], [18, 12], [22, 7]], 'C');
+  paintPoints(g, [[23, 8]], 'K');
+  return toLayout(g);
+}
+
+// ---------- Chapter 3 Story Map (26x18): Iron Citadel Siege ----------
+function buildCh3StoryLayout(): string[] {
+  const g = makeGrid(26, 18, '.');
+  paintRect(g, 0, 0, 25, 0, 'M');
+  paintRect(g, 0, 17, 25, 17, 'M');
+  // Outer moat river at x=12..13
+  paintRect(g, 12, 1, 13, 16, 'W');
+  // Citadel wall ridge at x=19 with 3 gates
+  paintRect(g, 19, 1, 19, 16, 'M');
+  // Three assault lanes + bridges + gates
+  paintRect(g, 1, 4, 24, 4, 'R');
+  paintRect(g, 1, 9, 24, 9, 'R');
+  paintRect(g, 1, 14, 24, 14, 'R');
+  paintRect(g, 5, 4, 5, 14, 'R');
+  paintRect(g, 16, 4, 16, 14, 'R');
+  paintRect(g, 22, 4, 22, 14, 'R');
+  paintPoints(g, [[12, 4], [13, 4], [12, 9], [13, 9], [12, 14], [13, 14]], 'B');
+  // Tactical cover
+  paintRect(g, 7, 1, 10, 3, 'F');
+  paintRect(g, 7, 15, 10, 16, 'F');
+  paintPoints(g, [[8, 6], [9, 7], [8, 11], [9, 12], [15, 6], [15, 11], [21, 7], [21, 11]], 'H');
+  paintPoints(g, [[10, 8], [10, 10], [17, 8], [17, 10]], 'U');
+  paintPoints(g, [[6, 2], [6, 15], [16, 2]], 'V');
+  paintPoints(g, [[14, 4], [14, 14], [20, 4], [20, 14], [21, 9]], 'C');
+  paintPoints(g, [[24, 9]], 'K');
+  return toLayout(g);
+}
+
+// ---------- Chapter 4 Story Map (28x18): Bloodmoon Cathedral Grand Plaza ----------
+function buildCh4StoryLayout(): string[] {
+  const g = makeGrid(28, 18, '.');
+  paintRect(g, 0, 0, 27, 0, 'M');
+  paintRect(g, 0, 17, 27, 17, 'M');
+  // Wide grand avenue & flanking cloisters
+  paintRect(g, 1, 8, 25, 9, 'R');
+  paintRect(g, 1, 3, 25, 3, 'R');
+  paintRect(g, 1, 14, 25, 14, 'R');
+  paintRect(g, 6, 3, 6, 14, 'R');
+  paintRect(g, 14, 3, 14, 14, 'R');
+  paintRect(g, 21, 3, 21, 14, 'R');
+  // Cloister ruins & pillars
+  paintPoints(g, [[9, 5], [11, 5], [9, 12], [11, 12], [17, 5], [19, 5], [17, 12], [19, 12]], 'U');
+  paintPoints(g, [[10, 6], [10, 11], [18, 6], [18, 11], [23, 6], [23, 11]], 'H');
+  paintRect(g, 2, 1, 5, 2, 'F');
+  paintRect(g, 2, 15, 5, 16, 'F');
+  // Villages, Cathedral Bastions, High Altar Stronghold
+  paintPoints(g, [[7, 1], [7, 16], [15, 1], [15, 16]], 'V');
+  paintPoints(g, [[13, 3], [13, 14], [16, 8], [22, 3], [22, 14], [24, 8]], 'C');
+  paintPoints(g, [[25, 8]], 'K');
+  return toLayout(g);
+}
+
+// ---------- Chapter 5 Story Map (28x20): Eclipse Abyss Snow Ridge Defense ----------
+function buildCh5StoryLayout(): string[] {
+  const g = makeGrid(28, 20, 'I'); // Snowy alpine ridge!
+  paintRect(g, 0, 0, 27, 0, 'M');
+  paintRect(g, 0, 19, 27, 19, 'M');
+  // Mountain choke points framing the player's western fortress line
+  paintRect(g, 9, 1, 9, 5, 'M');
+  paintRect(g, 9, 14, 9, 18, 'M');
+  paintRect(g, 18, 1, 18, 4, 'M');
+  paintRect(g, 18, 15, 18, 18, 'M');
+  // Cleared roads across the snow
+  paintRect(g, 1, 6, 26, 6, 'R');
+  paintRect(g, 1, 10, 26, 10, 'R');
+  paintRect(g, 1, 13, 26, 13, 'R');
+  paintRect(g, 5, 3, 5, 16, 'R');
+  paintRect(g, 13, 6, 13, 13, 'R');
+  paintRect(g, 22, 5, 22, 14, 'R');
+  // Snow hills, pine forests, ruins
+  paintRect(g, 11, 2, 16, 4, 'F');
+  paintRect(g, 11, 15, 16, 17, 'F');
+  paintPoints(g, [[7, 7], [7, 12], [11, 8], [11, 11], [16, 8], [16, 11], [20, 7], [20, 12]], 'H');
+  paintPoints(g, [[14, 9], [14, 10], [20, 9], [20, 10]], 'U');
+  // Western defensive forts & villages (player can hold!), eastern abyssal strongholds
+  paintPoints(g, [[4, 3], [4, 16], [13, 15]], 'V');
+  paintPoints(g, [[6, 6], [6, 10], [6, 13], [15, 6], [15, 13], [23, 10]], 'C');
+  paintPoints(g, [[25, 10]], 'K');
+  return toLayout(g);
+}
+
+// ---------- Chapter 6 Story Map (30x20): Final Throne Grand Climax ----------
+function buildCh6StoryLayout(): string[] {
+  const g = makeGrid(30, 20, '.');
+  paintRect(g, 0, 0, 29, 0, 'M');
+  paintRect(g, 0, 19, 29, 19, 'M');
+  // Inner lava/dark moat around x=14..15 with 3 grand bridges
+  paintRect(g, 14, 1, 15, 18, 'W');
+  // Grand 3-lane royal approaches
+  paintRect(g, 1, 4, 27, 4, 'R');
+  paintRect(g, 1, 9, 27, 10, 'R');
+  paintRect(g, 1, 15, 27, 15, 'R');
+  paintRect(g, 6, 4, 6, 15, 'R');
+  paintRect(g, 11, 4, 11, 15, 'R');
+  paintRect(g, 19, 4, 19, 15, 'R');
+  paintRect(g, 25, 4, 25, 15, 'R');
+  paintPoints(g, [[14, 4], [15, 4], [14, 9], [15, 9], [14, 10], [15, 10], [14, 15], [15, 15]], 'B');
+  // Courtyard cover & royal bastions
+  paintRect(g, 8, 1, 10, 2, 'F');
+  paintRect(g, 8, 17, 10, 18, 'F');
+  paintPoints(g, [[9, 6], [9, 13], [17, 6], [17, 13], [22, 6], [22, 13]], 'H');
+  paintPoints(g, [[12, 7], [12, 12], [21, 7], [21, 12], [24, 7], [24, 12]], 'U');
+  paintPoints(g, [[7, 2], [7, 17], [20, 2], [20, 17]], 'V');
+  paintPoints(g, [[16, 4], [16, 15], [18, 9], [23, 4], [23, 15], [26, 9], [26, 10]], 'C');
+  paintPoints(g, [[27, 9]], 'K');
+  return toLayout(g);
+}
+
+// ---------- Curated Skirmish / Elite Random-Pool Templates (16x12 & 20x14) ----------
+function buildSkirmishVillageLayout(): string[] {
+  const g = makeGrid(16, 12, '.');
+  paintRect(g, 0, 0, 15, 0, 'M');
+  paintRect(g, 0, 11, 15, 11, 'M');
+  paintRect(g, 1, 5, 14, 6, 'R');
+  paintRect(g, 7, 2, 7, 9, 'R');
+  paintRect(g, 4, 1, 6, 3, 'F');
+  paintRect(g, 9, 8, 12, 10, 'F');
+  paintPoints(g, [[6, 8], [10, 3], [11, 4]], 'H');
+  paintPoints(g, [[7, 2], [11, 9]], 'V');
+  paintPoints(g, [[11, 5]], 'C');
+  return toLayout(g);
+}
+
+function buildEliteBridgeFortLayout(): string[] {
+  const g = makeGrid(20, 14, '.');
+  paintRect(g, 0, 0, 19, 0, 'M');
+  paintRect(g, 0, 13, 19, 13, 'M');
+  paintRect(g, 9, 1, 10, 12, 'W');
+  paintRect(g, 1, 4, 18, 4, 'R');
+  paintRect(g, 1, 9, 18, 9, 'R');
+  paintRect(g, 4, 4, 4, 9, 'R');
+  paintRect(g, 14, 4, 14, 9, 'R');
+  paintPoints(g, [[9, 4], [10, 4], [9, 9], [10, 9]], 'B');
+  paintRect(g, 5, 1, 7, 2, 'F');
+  paintRect(g, 5, 11, 7, 12, 'F');
+  paintPoints(g, [[7, 6], [7, 7], [13, 6], [13, 7]], 'H');
+  paintPoints(g, [[6, 2], [15, 11]], 'V');
+  paintPoints(g, [[12, 4], [12, 9], [16, 6]], 'C');
+  return toLayout(g);
+}
 
 export const CUSTOM_STAGES: CustomStageDef[] = [
   // ==========================================================================
-  // ACT 1 · 灰烬边境（4→8 主角团集结 · 1 阶 Lv.1–8）
+  // CHAPTER 1 STORY BATTLE (24x16 · Capture Stronghold · 8 Enemy Squads + Reinf)
   // ==========================================================================
   {
-    id: 'act1_l0_border_watch',
-    title: '灰烬哨所 · 突围初战',
-    subtitle: '护送铁誓军旗冲破边境哨卡，击溃封锁古道的劫掠斥候',
+    id: 'ch1_story_ashfront_gate',
+    title: '灰烬关隘 · 双桥收复战',
+    subtitle: '分路强渡灰烬双桥，解放沿河村镇并攻占敌军关隘本阵（或全歼敌军）',
     act: 1,
-    layers: [0],
-    nodeTypes: ['skirmish'],
-    width: 10,
-    height: 8,
-    objective: 'rout',
-    layout: [
-      'M..FF....M',
-      '...F..H...',
-      '....R.....',
-      '.RRRRRRRR.',
-      '....R..U..',
-      '..F.R.....',
-      '....H..C..',
-      'M........M',
-    ],
-    playerSpawns: [
-      { x: 1, y: 3 },
-      { x: 2, y: 5 },
-      { x: 1, y: 2 },
-      { x: 2, y: 4 },
-    ],
-    enemies: [
-      {
-        squadName: '灰烬斥候前队',
-        mapX: 6,
-        mapY: 3,
-        units: [
-          { classId: 'raider_bandit', name: '西格蒙德', level: 1, row: 1, col: 2 },
-          { classId: 'poacher_crossbow', name: '阿德里安', level: 1, row: 1, col: 0 },
-        ],
-      },
-      {
-        squadName: '废墟游击哨兵',
-        mapX: 8,
-        mapY: 5,
-        units: [
-          { classId: 'bone_pikeman', name: '乌尔里希', level: 1, row: 1, col: 2 },
-          { classId: 'raider_bandit', name: '卡斯帕', level: 1, row: 0, col: 2 },
-        ],
-      },
-    ],
-    rewardGold: 95,
-  },
-  {
-    id: 'act1_l3_ambush_woods',
-    title: '黑松林 · 盗猎者营地',
-    subtitle: '林地掩护令敌军闪避提升，稳步推进清剿盗猎营地精锐',
-    act: 1,
-    layers: [3],
-    nodeTypes: ['elite'],
-    width: 10,
-    height: 8,
-    objective: 'rout',
-    layout: [
-      'MM.FFF..MM',
-      'M.F..F.F.M',
-      '..F.RR..U.',
-      '.RRR..RR..',
-      '..F.HH..F.',
-      '...F..RR..',
-      'M..F..FC.M',
-      'MM..FF..MM',
-    ],
-    playerSpawns: [
-      { x: 1, y: 3 },
-      { x: 2, y: 4 },
-      { x: 1, y: 2 },
-      { x: 2, y: 5 },
-    ],
-    enemies: [
-      {
-        squadName: '黑松盗猎先锋',
-        mapX: 6,
-        mapY: 2,
-        units: [
-          { classId: 'bone_pikeman', name: '戈德里克', level: 4, row: 1, col: 2 },
-          { classId: 'poacher_crossbow', name: '莉莉丝', level: 4, row: 0, col: 0 },
-          { classId: 'plague_alchemist', name: '维克托', level: 4, row: 2, col: 0 },
-        ],
-      },
-      {
-        squadName: '林地劫掠营',
-        mapX: 7,
-        mapY: 6,
-        units: [
-          { classId: 'raider_bandit', name: '罗德里克', level: 4, row: 1, col: 2 },
-          { classId: 'dread_outrider', name: '卡斯帕', level: 4, row: 0, col: 2 },
-          { classId: 'heretic_preacher', name: '马拉凯', level: 4, row: 1, col: 0 },
-        ],
-      },
-    ],
-    rewardGold: 165,
-  },
-  {
-    id: 'act1_citadel_gate_boss',
-    title: '灰烬关隘 · 断桥铁壁',
-    subtitle: '强渡灰烬河双桥，击溃驻守边境要塞的叛军百夫长团',
-    act: 1,
-    layers: [6],
+    chapter: 1,
+    battleTypes: ['story'],
     nodeTypes: ['boss'],
-    width: 12,
-    height: 9,
-    objective: 'defeat_boss',
-    layout: [
-      'MM..FFW..HMM',
-      'M..F..W.F..M',
-      '....R.W..U..',
-      '.RRRRRBRRRC.',
-      '....R.W..U..',
-      '..F.H.W.F...',
-      '....R.B.RR..',
-      'M..F..W..H.M',
-      'MM....W...MM',
-    ],
+    width: 24,
+    height: 16,
+    objective: 'capture_stronghold',
+    deploymentCap: 4,
+    layout: buildCh1StoryLayout(),
     playerSpawns: [
-      { x: 1, y: 3 },
-      { x: 2, y: 5 },
-      { x: 2, y: 2 },
-      { x: 1, y: 5 },
+      { x: 2, y: 4 }, { x: 3, y: 4 }, { x: 2, y: 6 }, { x: 3, y: 7 },
+      { x: 2, y: 9 }, { x: 3, y: 11 }, { x: 2, y: 11 }, { x: 4, y: 8 },
     ],
     enemies: [
       {
-        squadName: '灰烬关隘百夫长团',
+        squadName: '关隘本阵主将团',
         isBoss: true,
-        mapX: 10,
-        mapY: 3,
+        aiRole: 'boss',
+        mapX: 21,
+        mapY: 7,
         units: [
-          { classId: 'bone_pikeman', name: '关隘督军瓦莱里安', level: 8, row: 1, col: 2 },
-          { classId: 'raider_bandit', name: '铁冠卫士', level: 7, row: 0, col: 2 },
-          { classId: 'heretic_preacher', name: '血月祭司', level: 7, row: 0, col: 0 },
-          { classId: 'poacher_crossbow', name: '黑羽弩手', level: 7, row: 2, col: 0 },
+          mkUnit('bone_pikeman', 7, 1, 2, '关隘统领瓦莱里安'),
+          mkUnit('raider_bandit', 7, 0, 2, '铁冠近卫'),
+          mkUnit('heretic_preacher', 7, 0, 0, '血月布道官'),
+          mkUnit('poacher_crossbow', 7, 2, 0, '黑羽弩手'),
         ],
       },
       {
-        squadName: '断桥守备军',
-        mapX: 7,
-        mapY: 3,
+        squadName: '北桥堡垒守备军',
+        aiRole: 'guard',
+        mapX: 13,
+        mapY: 4,
         units: [
-          { classId: 'bone_pikeman', name: '奥托冯', level: 6, row: 1, col: 2 },
-          { classId: 'raider_bandit', name: '西格蒙德', level: 6, row: 0, col: 2 },
-          { classId: 'poacher_crossbow', name: '克劳迪娅', level: 6, row: 1, col: 0 },
+          mkUnit('bone_pikeman', 6, 1, 2),
+          mkUnit('raider_bandit', 6, 0, 2),
+          mkUnit('poacher_crossbow', 6, 1, 0),
         ],
       },
       {
-        squadName: '南岸伏击队',
+        squadName: '南桥堡垒守备军',
+        aiRole: 'guard',
+        mapX: 13,
+        mapY: 11,
+        units: [
+          mkUnit('bone_pikeman', 6, 1, 2),
+          mkUnit('raider_bandit', 6, 2, 2),
+          mkUnit('plague_alchemist', 6, 1, 0),
+        ],
+      },
+      {
+        squadName: '西岸斥候前锋',
+        aiRole: 'aggressive',
         mapX: 8,
-        mapY: 6,
+        mapY: 4,
         units: [
-          { classId: 'dread_outrider', name: '戈德里克', level: 6, row: 1, col: 2 },
-          { classId: 'raider_bandit', name: '卡斯帕', level: 6, row: 2, col: 2 },
-          { classId: 'plague_alchemist', name: '维克托', level: 6, row: 1, col: 0 },
+          mkUnit('raider_bandit', 5, 1, 2),
+          mkUnit('poacher_crossbow', 5, 1, 0),
+          mkUnit('dread_outrider', 5, 0, 2),
+        ],
+      },
+      {
+        squadName: '南林游击劫掠队',
+        aiRole: 'flank',
+        mapX: 8,
+        mapY: 11,
+        units: [
+          mkUnit('dread_outrider', 5, 1, 2),
+          mkUnit('raider_bandit', 5, 2, 2),
+          mkUnit('poacher_crossbow', 5, 0, 0),
+        ],
+      },
+      {
+        squadName: '中堡弩手连',
+        aiRole: 'guard',
+        mapX: 18,
+        mapY: 7,
+        units: [
+          mkUnit('bone_pikeman', 6, 1, 2),
+          mkUnit('poacher_crossbow', 6, 0, 0),
+          mkUnit('heretic_preacher', 6, 2, 0),
+        ],
+      },
+      {
+        squadName: '北村掠夺骑兵',
+        aiRole: 'flank',
+        mapX: 16,
+        mapY: 3,
+        units: [
+          mkUnit('dread_outrider', 6, 1, 2),
+          mkUnit('dread_outrider', 6, 0, 2),
+          mkUnit('plague_alchemist', 6, 1, 0),
+        ],
+      },
+      {
+        squadName: '东岸预备盾营',
+        aiRole: 'aggressive',
+        mapX: 17,
+        mapY: 11,
+        units: [
+          mkUnit('bone_pikeman', 6, 1, 2),
+          mkUnit('raider_bandit', 6, 0, 2),
+          mkUnit('poacher_crossbow', 6, 2, 0),
         ],
       },
     ],
-    rewardGold: 225,
+    reinforcements: [
+      {
+        turn: 4,
+        announcement: '敌军东岸预备骑兵团从东北驿道驰援战场！',
+        enemies: [
+          {
+            squadName: '东岸驰援鸦骑团',
+            aiRole: 'flank',
+            mapX: 22,
+            mapY: 4,
+            units: [
+              mkUnit('dread_outrider', 6, 1, 2),
+              mkUnit('dread_outrider', 6, 0, 2),
+              mkUnit('poacher_crossbow', 6, 1, 0),
+            ],
+          },
+        ],
+      },
+    ],
+    rewardGold: 260,
   },
 
   // ==========================================================================
-  // ACT 2 · 枯骨荒原（扩编 7–8 人 1 阶大阵 · 1 阶 Lv.8–15）
+  // CHAPTER 2 STORY BATTLE (26x16 · Defeat Boss · 9 Enemy Squads + Reinf)
   // ==========================================================================
   {
-    id: 'act2_l0_bone_crossing',
-    title: '枯骨渡口 · 亡灵前锋',
-    subtitle: '突破枯骨河防线，击溃封锁渡口的死灵与炼金先锋',
+    id: 'ch2_story_bone_crossing',
+    title: '白骨陵寝 · 沼泽破阵战',
+    subtitle: '避开腐毒沼泽沿三路古道齐头并进，斩破枯骨主祭拉扎勒斯的死灵法阵',
     act: 2,
-    layers: [0],
-    nodeTypes: ['skirmish'],
-    width: 10,
-    height: 8,
-    objective: 'rout',
-    layout: [
-      'M...W....M',
-      '..U.W.H...',
-      '.RRRB.RR..',
-      '....W..U..',
-      '..F.W.F...',
-      '.RRRB.RR..',
-      '...HW..C..',
-      'M...W....M',
-    ],
-    playerSpawns: [
-      { x: 1, y: 2 },
-      { x: 1, y: 5 },
-      { x: 2, y: 3 },
-      { x: 2, y: 4 },
-    ],
-    enemies: [
-      {
-        squadName: '北桥白骨盾营',
-        mapX: 6,
-        mapY: 2,
-        units: [
-          { classId: 'bone_pikeman', name: '乌尔里希', level: 8, row: 1, col: 2 },
-          { classId: 'bone_pikeman', name: '白骨矛兵', level: 8, row: 0, col: 2 },
-          { classId: 'plague_alchemist', name: '维克托', level: 8, row: 1, col: 0 },
-        ],
-      },
-      {
-        squadName: '南岸鸦骑巡逻队',
-        mapX: 7,
-        mapY: 5,
-        units: [
-          { classId: 'dread_outrider', name: '弗拉德', level: 8, row: 1, col: 2 },
-          { classId: 'poacher_crossbow', name: '阿德里安', level: 8, row: 2, col: 0 },
-          { classId: 'heretic_preacher', name: '贝阿特丽丝', level: 8, row: 0, col: 0 },
-        ],
-      },
-    ],
-    rewardGold: 135,
-  },
-  {
-    id: 'act2_l3_plague_ruins',
-    title: '瘟疫修道院 · 诅咒圣坛',
-    subtitle: '修道院废墟中弥漫着瘟疫与异端祷言，先破后排炼金师',
-    act: 2,
-    layers: [3],
-    nodeTypes: ['elite'],
-    width: 11,
-    height: 8,
-    objective: 'rout',
-    layout: [
-      'MM..HHH..MM',
-      'M..U...U..M',
-      '..R..U..R..',
-      '.RRRRCRRRR.',
-      '..R..U..R..',
-      'M..F...F..M',
-      'M...U.U...M',
-      'MM..HHH..MM',
-    ],
-    playerSpawns: [
-      { x: 1, y: 3 },
-      { x: 2, y: 2 },
-      { x: 2, y: 4 },
-      { x: 1, y: 4 },
-    ],
-    enemies: [
-      {
-        squadName: '修道院瘟疫卫队',
-        mapX: 6,
-        mapY: 3,
-        units: [
-          { classId: 'bone_pikeman', name: '冥铁盾卫', level: 11, row: 1, col: 2 },
-          { classId: 'raider_bandit', name: '瘟疫狂徒', level: 11, row: 0, col: 2 },
-          { classId: 'plague_alchemist', name: '药剂长维克托', level: 11, row: 0, col: 0 },
-          { classId: 'heretic_preacher', name: '异端司祭', level: 11, row: 2, col: 0 },
-        ],
-      },
-      {
-        squadName: '祭坛暗林伏兵',
-        mapX: 9,
-        mapY: 4,
-        units: [
-          { classId: 'dread_outrider', name: '卡米拉', level: 11, row: 1, col: 2 },
-          { classId: 'poacher_crossbow', name: '荒原狙手', level: 11, row: 0, col: 0 },
-          { classId: 'plague_alchemist', name: '毒雾炼金师', level: 11, row: 2, col: 0 },
-        ],
-      },
-    ],
-    rewardGold: 215,
-  },
-  {
-    id: 'act2_lich_crypt_boss',
-    title: '白骨陵寝 · 死灵大祭坛',
-    subtitle: '突破枯骨陵寝三路亡灵防线，斩断瘟疫大祭司的亡灵法阵',
-    act: 2,
-    layers: [6],
+    chapter: 2,
+    battleTypes: ['story'],
     nodeTypes: ['boss'],
-    width: 12,
-    height: 9,
+    width: 26,
+    height: 16,
     objective: 'defeat_boss',
-    layout: [
-      'MM..UUUU..MM',
-      'M..H....H..M',
-      '..U.RRRR.U..',
-      '.RRR.UU.RRC.',
-      '..H..CC..U..',
-      '.RRR.UU.RRR.',
-      '..U.RRRR.U..',
-      'M..F....F..M',
-      'MM..UUUU..MM',
-    ],
+    deploymentCap: 5,
+    layout: buildCh2StoryLayout(),
     playerSpawns: [
-      { x: 1, y: 3 },
-      { x: 1, y: 5 },
-      { x: 2, y: 4 },
-      { x: 2, y: 2 },
+      { x: 2, y: 3 }, { x: 2, y: 6 }, { x: 2, y: 8 }, { x: 2, y: 10 },
+      { x: 2, y: 12 }, { x: 4, y: 5 }, { x: 4, y: 8 }, { x: 4, y: 11 },
     ],
     enemies: [
       {
         squadName: '白骨死灵主祭团',
         isBoss: true,
-        mapX: 10,
+        aiRole: 'boss',
+        mapX: 23,
+        mapY: 8,
+        units: [
+          mkUnit('heretic_preacher', 14, 1, 0, '枯骨主祭拉扎勒斯'),
+          mkUnit('bone_pikeman', 13, 1, 2, '陵墓重盾卫'),
+          mkUnit('bone_pikeman', 13, 0, 2, '白骨近卫'),
+          mkUnit('plague_alchemist', 13, 2, 0, '瘟疫药师'),
+        ],
+      },
+      {
+        squadName: '中道堡垒白骨营',
+        aiRole: 'guard',
+        mapX: 12,
+        mapY: 8,
+        units: [
+          mkUnit('bone_pikeman', 12, 1, 2),
+          mkUnit('raider_bandit', 12, 0, 2),
+          mkUnit('plague_alchemist', 12, 1, 0),
+          mkUnit('poacher_crossbow', 12, 2, 0),
+        ],
+      },
+      {
+        squadName: '北道鸦骑巡逻队',
+        aiRole: 'flank',
+        mapX: 11,
         mapY: 3,
         units: [
-          { classId: 'heretic_preacher', name: '枯骨主祭拉扎勒斯', level: 15, row: 1, col: 0 },
-          { classId: 'bone_pikeman', name: '陵墓重盾卫', level: 14, row: 1, col: 2 },
-          { classId: 'bone_pikeman', name: '白骨近卫', level: 14, row: 0, col: 2 },
-          { classId: 'plague_alchemist', name: '瘟疫术士', level: 14, row: 2, col: 0 },
+          mkUnit('dread_outrider', 12, 1, 2),
+          mkUnit('dread_outrider', 12, 2, 2),
+          mkUnit('poacher_crossbow', 12, 0, 0),
         ],
       },
       {
-        squadName: '中庭白骨方阵',
-        mapX: 6,
-        mapY: 4,
+        squadName: '南道瘟疫突击营',
+        aiRole: 'aggressive',
+        mapX: 11,
+        mapY: 12,
         units: [
-          { classId: 'bone_pikeman', name: '奥古斯都', level: 13, row: 1, col: 2 },
-          { classId: 'raider_bandit', name: '焦骨斧手', level: 13, row: 2, col: 2 },
-          { classId: 'poacher_crossbow', name: '枯骨弩手', level: 13, row: 1, col: 0 },
+          mkUnit('bone_pikeman', 12, 1, 2),
+          mkUnit('raider_bandit', 12, 0, 2),
+          mkUnit('plague_alchemist', 12, 1, 0),
+          mkUnit('heretic_preacher', 12, 2, 0),
         ],
       },
       {
-        squadName: '墓道黑鸦翼队',
+        squadName: '北堡守备队',
+        aiRole: 'guard',
+        mapX: 18,
+        mapY: 3,
+        units: [
+          mkUnit('bone_pikeman', 13, 1, 2),
+          mkUnit('poacher_crossbow', 13, 0, 0),
+          mkUnit('heretic_preacher', 13, 2, 0),
+          mkUnit('raider_bandit', 13, 2, 2),
+        ],
+      },
+      {
+        squadName: '南堡守备队',
+        aiRole: 'guard',
+        mapX: 18,
+        mapY: 12,
+        units: [
+          mkUnit('bone_pikeman', 13, 1, 2),
+          mkUnit('plague_alchemist', 13, 0, 0),
+          mkUnit('poacher_crossbow', 13, 2, 0),
+          mkUnit('dread_outrider', 13, 0, 2),
+        ],
+      },
+      {
+        squadName: '陵寝前门重盾卫',
+        aiRole: 'guard',
+        mapX: 22,
+        mapY: 7,
+        units: [
+          mkUnit('bone_pikeman', 13, 1, 2),
+          mkUnit('bone_pikeman', 13, 0, 2),
+          mkUnit('heretic_preacher', 13, 1, 0),
+          mkUnit('plague_alchemist', 13, 2, 0),
+        ],
+      },
+      {
+        squadName: '荒原游骑侧翼',
+        aiRole: 'flank',
+        mapX: 17,
+        mapY: 7,
+        units: [
+          mkUnit('dread_outrider', 12, 1, 2),
+          mkUnit('raider_bandit', 12, 0, 2),
+          mkUnit('poacher_crossbow', 12, 1, 0),
+        ],
+      },
+      {
+        squadName: '西道前哨巡兵',
+        aiRole: 'aggressive',
         mapX: 8,
-        mapY: 6,
+        mapY: 3,
         units: [
-          { classId: 'dread_outrider', name: '弗拉德', level: 13, row: 1, col: 2 },
-          { classId: 'raider_bandit', name: '莫德雷德', level: 13, row: 0, col: 2 },
-          { classId: 'plague_alchemist', name: '腐毒药师', level: 13, row: 2, col: 0 },
+          mkUnit('raider_bandit', 11, 1, 2),
+          mkUnit('bone_pikeman', 11, 2, 2),
+          mkUnit('poacher_crossbow', 11, 1, 0),
         ],
       },
     ],
-    rewardGold: 295,
+    reinforcements: [
+      {
+        turn: 4,
+        announcement: '陵寝南北墓道涌出两支亡灵增援军！',
+        enemies: [
+          {
+            squadName: '北墓道死灵援军',
+            aiRole: 'aggressive',
+            mapX: 24,
+            mapY: 3,
+            units: [
+              mkUnit('bone_pikeman', 13, 1, 2),
+              mkUnit('dread_outrider', 13, 0, 2),
+              mkUnit('plague_alchemist', 13, 1, 0),
+            ],
+          },
+          {
+            squadName: '南墓道死灵援军',
+            aiRole: 'flank',
+            mapX: 24,
+            mapY: 12,
+            units: [
+              mkUnit('dread_outrider', 13, 1, 2),
+              mkUnit('raider_bandit', 13, 2, 2),
+              mkUnit('poacher_crossbow', 13, 0, 0),
+            ],
+          },
+        ],
+      },
+    ],
+    rewardGold: 330,
   },
 
   // ==========================================================================
-  // ACT 3 · 铁誓古堡（1 阶冲 20 级 → 关底前升 2 阶！敌人 T1 Lv.15–19 → Boss T2）
+  // CHAPTER 3 STORY BATTLE (26x18 · Capture Stronghold · First T2 Boss Legion)
   // ==========================================================================
   {
-    id: 'act3_l0_obsidian_road',
-    title: '黑曜石驿道 · 铁骑截击',
-    subtitle: '踏入古堡外围驿道，击破三路合围的黑鸦骑兵与血月前锋',
+    id: 'ch3_story_iron_citadel',
+    title: '铁誓古堡 · 三桥光复战',
+    subtitle: '强渡三座古桥、突破古堡石墙缺口，光复执政庭本阵（敌方首现二阶精锐！）',
     act: 3,
-    layers: [0],
-    nodeTypes: ['skirmish'],
-    width: 11,
-    height: 8,
-    objective: 'rout',
-    layout: [
-      'MM..HHH..MM',
-      '..F..R..H..',
-      '.RRRRRRRRR.',
-      '..H..U..F..',
-      '..F..U..H..',
-      '.RRRRRRRRR.',
-      'M..H.R.C..M',
-      'MM..FFF..MM',
-    ],
-    playerSpawns: [
-      { x: 1, y: 2 },
-      { x: 1, y: 5 },
-      { x: 2, y: 3 },
-      { x: 2, y: 4 },
-    ],
-    enemies: [
-      {
-        squadName: '黑曜轻骑前锋',
-        mapX: 7,
-        mapY: 2,
-        units: [
-          { classId: 'dread_outrider', name: '弗拉德', level: 15, row: 1, col: 2 },
-          { classId: 'dread_outrider', name: '黑鸦骑手', level: 15, row: 0, col: 2 },
-          { classId: 'poacher_crossbow', name: '荒原弩手', level: 15, row: 1, col: 0 },
-        ],
-      },
-      {
-        squadName: '古道重盾营',
-        mapX: 8,
-        mapY: 5,
-        units: [
-          { classId: 'bone_pikeman', name: '瓦莱里安', level: 15, row: 1, col: 2 },
-          { classId: 'raider_bandit', name: '奥托冯', level: 15, row: 2, col: 2 },
-          { classId: 'heretic_preacher', name: '马拉凯', level: 15, row: 0, col: 0 },
-        ],
-      },
-      {
-        squadName: '废墟毒雾伏兵',
-        mapX: 6,
-        mapY: 4,
-        units: [
-          { classId: 'raider_bandit', name: '西格蒙德', level: 15, row: 1, col: 2 },
-          { classId: 'plague_alchemist', name: '维克托', level: 15, row: 0, col: 0 },
-          { classId: 'poacher_crossbow', name: '莉莉丝', level: 15, row: 2, col: 0 },
-        ],
-      },
-    ],
-    rewardGold: 185,
-  },
-  {
-    id: 'act3_l3_crimson_fort',
-    title: '猩红堡垒 · 双塔攻防',
-    subtitle: '利用高地与掩体逐个拔除南北两座古堡箭塔守备军',
-    act: 3,
-    layers: [3],
-    nodeTypes: ['elite'],
-    width: 12,
-    height: 8,
-    objective: 'rout',
-    layout: [
-      'MM..HHHH..MM',
-      'M..F..C.R..M',
-      '..RRR.U.RR..',
-      '.RR..H.H..R.',
-      '.RR..H.H..R.',
-      '..RRR.U.RR..',
-      'M..F..C.R..M',
-      'MM..HHHH..MM',
-    ],
-    playerSpawns: [
-      { x: 1, y: 3 },
-      { x: 1, y: 4 },
-      { x: 2, y: 2 },
-      { x: 2, y: 5 },
-    ],
-    enemies: [
-      {
-        squadName: '北塔血月守备队',
-        mapX: 6,
-        mapY: 1,
-        units: [
-          { classId: 'bone_pikeman', name: '重盾百夫长', level: 18, row: 1, col: 2 },
-          { classId: 'raider_bandit', name: '猩红悍卒', level: 18, row: 0, col: 2 },
-          { classId: 'poacher_crossbow', name: '箭塔神弩', level: 18, row: 0, col: 0 },
-          { classId: 'heretic_preacher', name: '异端牧师', level: 18, row: 2, col: 0 },
-        ],
-      },
-      {
-        squadName: '南塔瘟疫卫队',
-        mapX: 6,
-        mapY: 6,
-        units: [
-          { classId: 'bone_pikeman', name: '铁甲卫士', level: 18, row: 1, col: 2 },
-          { classId: 'dread_outrider', name: '黑鸦队长', level: 18, row: 2, col: 2 },
-          { classId: 'plague_alchemist', name: '焦土炼金师', level: 18, row: 1, col: 0 },
-          { classId: 'poacher_crossbow', name: '冷箭弩手', level: 18, row: 0, col: 0 },
-        ],
-      },
-      {
-        squadName: '内门预备轻骑',
-        mapX: 10,
-        mapY: 3,
-        units: [
-          { classId: 'dread_outrider', name: '卡米拉', level: 18, row: 1, col: 2 },
-          { classId: 'raider_bandit', name: '罗德里克', level: 18, row: 0, col: 2 },
-          { classId: 'heretic_preacher', name: '贝阿特丽丝', level: 18, row: 1, col: 0 },
-        ],
-      },
-    ],
-    rewardGold: 265,
-  },
-  {
-    id: 'act3_iron_citadel_boss',
-    title: '铁誓古堡 · 血月执政庭',
-    subtitle: '古堡首现二阶处刑官与黑骑士！晋升二阶或以满编人海正面决战',
-    act: 3,
-    layers: [6],
+    chapter: 3,
+    battleTypes: ['story'],
     nodeTypes: ['boss'],
-    width: 12,
-    height: 9,
-    objective: 'defeat_boss',
-    layout: [
-      'MM..H..H..MM',
-      'M..U.RR.C..M',
-      '..RR.WW.RR..',
-      '.RRR.BB.RRC.',
-      '..U..WW..U..',
-      '.RRR.BB.RRR.',
-      '..RR.WW.RR..',
-      'M..U.RR.C..M',
-      'MM..H..H..MM',
-    ],
+    width: 26,
+    height: 18,
+    objective: 'capture_stronghold',
+    deploymentCap: 6,
+    layout: buildCh3StoryLayout(),
     playerSpawns: [
-      { x: 1, y: 3 },
-      { x: 1, y: 5 },
-      { x: 2, y: 2 },
-      { x: 2, y: 6 },
+      { x: 2, y: 4 }, { x: 2, y: 7 }, { x: 2, y: 9 }, { x: 2, y: 11 },
+      { x: 2, y: 14 }, { x: 4, y: 6 }, { x: 4, y: 9 }, { x: 4, y: 12 },
     ],
     enemies: [
       {
         squadName: '执政庭处刑主将团',
         isBoss: true,
-        mapX: 10,
-        mapY: 3,
+        aiRole: 'boss',
+        mapX: 24,
+        mapY: 9,
         units: [
-          { classId: 'ash_executioner', name: '执政官海因里希', level: 3, row: 1, col: 2 },
-          { classId: 'grave_knight', name: '铁壁近卫长', level: 2, row: 0, col: 2 },
-          { classId: 'cult_arcanist', name: '血月大秘师', level: 2, row: 0, col: 0 },
-          { classId: 'blood_archer', name: '猩红狙杀手', level: 2, row: 2, col: 0 },
+          mkUnit('ash_executioner', 3, 1, 2, '执政官海因里希'),
+          mkUnit('grave_knight', 3, 0, 2, '铁壁黑骑士'),
+          mkUnit('cult_arcanist', 3, 0, 0, '血月大秘师'),
+          mkUnit('blood_archer', 3, 2, 0, '猩红狙杀手'),
+          mkUnit('heretic_preacher', 19, 1, 0, '御前布道长'),
         ],
       },
       {
-        squadName: '北桥黑骑士营',
-        mapX: 8,
-        mapY: 1,
+        squadName: '北桥桥头守卫',
+        aiRole: 'guard',
+        mapX: 14,
+        mapY: 4,
         units: [
-          { classId: 'grave_knight', name: '莫德雷德', level: 2, row: 1, col: 2 },
-          { classId: 'bone_pikeman', name: '铁盾卫兵', level: 19, row: 0, col: 2 },
-          { classId: 'poacher_crossbow', name: '黑羽弩手', level: 19, row: 1, col: 0 },
-          { classId: 'heretic_preacher', name: '血月牧师', level: 19, row: 2, col: 0 },
+          mkUnit('grave_knight', 2, 1, 2),
+          mkUnit('bone_pikeman', 18, 0, 2),
+          mkUnit('poacher_crossbow', 18, 0, 0),
+          mkUnit('heretic_preacher', 18, 2, 0),
         ],
       },
       {
-        squadName: '南桥处刑卫队',
-        mapX: 8,
+        squadName: '中桥强袭前锋',
+        aiRole: 'aggressive',
+        mapX: 14,
+        mapY: 9,
+        units: [
+          mkUnit('ash_executioner', 2, 1, 2),
+          mkUnit('raider_bandit', 18, 2, 2),
+          mkUnit('plague_alchemist', 18, 1, 0),
+          mkUnit('poacher_crossbow', 18, 0, 0),
+        ],
+      },
+      {
+        squadName: '南桥桥头守卫',
+        aiRole: 'guard',
+        mapX: 14,
+        mapY: 14,
+        units: [
+          mkUnit('grave_knight', 2, 1, 2),
+          mkUnit('dread_outrider', 18, 0, 2),
+          mkUnit('blood_archer', 2, 1, 0),
+          mkUnit('plague_alchemist', 18, 2, 0),
+        ],
+      },
+      {
+        squadName: '西岸北路哨骑',
+        aiRole: 'flank',
+        mapX: 9,
+        mapY: 4,
+        units: [
+          mkUnit('dread_outrider', 18, 1, 2),
+          mkUnit('dread_outrider', 18, 0, 2),
+          mkUnit('poacher_crossbow', 18, 1, 0),
+          mkUnit('raider_bandit', 18, 2, 2),
+        ],
+      },
+      {
+        squadName: '西岸南路哨营',
+        aiRole: 'aggressive',
+        mapX: 9,
+        mapY: 14,
+        units: [
+          mkUnit('bone_pikeman', 18, 1, 2),
+          mkUnit('raider_bandit', 18, 0, 2),
+          mkUnit('plague_alchemist', 18, 1, 0),
+          mkUnit('heretic_preacher', 18, 2, 0),
+        ],
+      },
+      {
+        squadName: '北城门处刑卫队',
+        aiRole: 'guard',
+        mapX: 20,
+        mapY: 4,
+        units: [
+          mkUnit('ash_executioner', 2, 1, 2),
+          mkUnit('grave_knight', 2, 0, 2),
+          mkUnit('blood_archer', 2, 1, 0),
+          mkUnit('cult_arcanist', 2, 2, 0),
+        ],
+      },
+      {
+        squadName: '南城门秘术卫队',
+        aiRole: 'guard',
+        mapX: 20,
+        mapY: 14,
+        units: [
+          mkUnit('grave_knight', 2, 1, 2),
+          mkUnit('ash_executioner', 2, 2, 2),
+          mkUnit('cult_arcanist', 2, 0, 0),
+          mkUnit('blood_archer', 2, 2, 0),
+        ],
+      },
+      {
+        squadName: '内城中门铁盾团',
+        aiRole: 'guard',
+        mapX: 21,
+        mapY: 9,
+        units: [
+          mkUnit('grave_knight', 2, 1, 2),
+          mkUnit('bone_pikeman', 19, 0, 2),
+          mkUnit('cult_arcanist', 2, 1, 0),
+          mkUnit('heretic_preacher', 19, 2, 0),
+        ],
+      },
+      {
+        squadName: '外庭机动游骑',
+        aiRole: 'flank',
+        mapX: 16,
         mapY: 7,
         units: [
-          { classId: 'ash_executioner', name: '焦灰斧将', level: 2, row: 1, col: 2 },
-          { classId: 'dread_outrider', name: '黑鸦骑兵', level: 19, row: 2, col: 2 },
-          { classId: 'plague_alchemist', name: '炼金术士', level: 19, row: 0, col: 0 },
-          { classId: 'heretic_preacher', name: '布道长', level: 19, row: 2, col: 0 },
+          mkUnit('dread_outrider', 19, 1, 2),
+          mkUnit('dread_outrider', 19, 2, 2),
+          mkUnit('blood_archer', 2, 0, 0),
+          mkUnit('raider_bandit', 19, 0, 2),
         ],
       },
     ],
-    rewardGold: 360,
+    reinforcements: [
+      {
+        turn: 5,
+        announcement: '古堡南北偏门冲出二阶黑骑士增援团！',
+        enemies: [
+          {
+            squadName: '古堡北翼援军',
+            aiRole: 'flank',
+            mapX: 23,
+            mapY: 4,
+            units: [
+              mkUnit('grave_knight', 2, 1, 2),
+              mkUnit('ash_executioner', 2, 0, 2),
+              mkUnit('blood_archer', 2, 1, 0),
+            ],
+          },
+          {
+            squadName: '古堡南翼援军',
+            aiRole: 'aggressive',
+            mapX: 23,
+            mapY: 14,
+            units: [
+              mkUnit('ash_executioner', 2, 1, 2),
+              mkUnit('grave_knight', 2, 2, 2),
+              mkUnit('cult_arcanist', 2, 0, 0),
+            ],
+          },
+        ],
+      },
+    ],
+    rewardGold: 410,
   },
 
   // ==========================================================================
-  // ACT 4 · 血月圣城（2 阶成长期 → 关底约 2 阶 Lv.10–12「2阶半」！）
+  // CHAPTER 4 STORY BATTLE (28x18 · Defeat Boss · Full T2 Grand Cathedral)
   // ==========================================================================
   {
-    id: 'act4_l0_outer_cathedral',
-    title: '血月外庭 · 圣城门前',
-    subtitle: '踏入圣城外墙广场，迎战由二阶黑骑士与猩红狙手组成的圣城卫戍军',
+    id: 'ch4_story_bloodmoon_cathedral',
+    title: '血月大教堂 · 圣城广场大会战',
+    subtitle: '六路战团齐进圣城大广场，击败正殿阶前总帅阿撒托斯收复血月圣城',
     act: 4,
-    layers: [0],
-    nodeTypes: ['skirmish'],
-    width: 12,
-    height: 8,
-    objective: 'rout',
-    layout: [
-      'MM..U..U..MM',
-      'M..H.RR.H..M',
-      '..RR.CC.RR..',
-      '.RRRRRRRRRR.',
-      '.RRRRRRRRRR.',
-      '..RR.UU.RR..',
-      'M..H.RR.H..M',
-      'MM..U..U..MM',
-    ],
-    playerSpawns: [
-      { x: 1, y: 3 },
-      { x: 1, y: 4 },
-      { x: 2, y: 2 },
-      { x: 2, y: 5 },
-    ],
-    enemies: [
-      {
-        squadName: '圣城门扉黑骑士团',
-        mapX: 7,
-        mapY: 3,
-        units: [
-          { classId: 'grave_knight', name: '奥古斯都', level: 3, row: 1, col: 2 },
-          { classId: 'ash_executioner', name: '处刑重斧', level: 3, row: 0, col: 2 },
-          { classId: 'blood_archer', name: '猩红弓手', level: 3, row: 0, col: 0 },
-          { classId: 'cult_arcanist', name: '血月秘师', level: 3, row: 2, col: 0 },
-        ],
-      },
-      {
-        squadName: '北侧黑曜铁骑队',
-        mapX: 8,
-        mapY: 1,
-        units: [
-          { classId: 'black_lancer', name: '弗拉德', level: 3, row: 1, col: 2 },
-          { classId: 'ash_executioner', name: '重斧卫士', level: 3, row: 2, col: 2 },
-          { classId: 'battle_cleric', name: '堕落圣职', level: 3, row: 1, col: 0 },
-        ],
-      },
-      {
-        squadName: '南庭血月猎杀队',
-        mapX: 9,
-        mapY: 6,
-        units: [
-          { classId: 'grave_knight', name: '冥铁卫士', level: 3, row: 1, col: 2 },
-          { classId: 'blood_archer', name: '莉莉丝', level: 3, row: 0, col: 0 },
-          { classId: 'cult_arcanist', name: '莫甘娜', level: 3, row: 2, col: 0 },
-        ],
-      },
-    ],
-    rewardGold: 240,
-  },
-  {
-    id: 'act4_l3_eclipse_bridge',
-    title: '日蚀长桥 · 圣城天堑',
-    subtitle: '横跨血月护城河的日蚀长桥，需警惕敌方二阶重甲与后排远程集火',
-    act: 4,
-    layers: [3],
-    nodeTypes: ['elite'],
-    width: 12,
-    height: 9,
-    objective: 'rout',
-    layout: [
-      'MM...WW...MM',
-      'M..H.WW.C..M',
-      '..RR.BB.RR..',
-      '.RRR.WW.RRR.',
-      '..U..BB..C..',
-      '.RRR.WW.RRR.',
-      '..RR.BB.RR..',
-      'M..H.WW.C..M',
-      'MM...WW...MM',
-    ],
-    playerSpawns: [
-      { x: 1, y: 3 },
-      { x: 1, y: 5 },
-      { x: 2, y: 2 },
-      { x: 2, y: 6 },
-    ],
-    enemies: [
-      {
-        squadName: '中桥圣殿叛军',
-        mapX: 8,
-        mapY: 4,
-        units: [
-          { classId: 'tower_templar', name: '叛誓巨盾', level: 7, row: 1, col: 2 },
-          { classId: 'dread_juggernaut', name: '破城督军', level: 7, row: 0, col: 2 },
-          { classId: 'inquisitor', name: '血月审判官', level: 7, row: 0, col: 0 },
-          { classId: 'blood_archer', name: '日蚀狙手', level: 7, row: 2, col: 0 },
-        ],
-      },
-      {
-        squadName: '北桥铁骑卫队',
-        mapX: 8,
-        mapY: 2,
-        units: [
-          { classId: 'black_lancer', name: '卡米拉', level: 7, row: 1, col: 2 },
-          { classId: 'grave_knight', name: '黑钢骑士', level: 7, row: 2, col: 2 },
-          { classId: 'cult_arcanist', name: '秘术长', level: 7, row: 1, col: 0 },
-          { classId: 'battle_cleric', name: '黑暗司祭', level: 7, row: 0, col: 0 },
-        ],
-      },
-      {
-        squadName: '南桥处刑阵线',
-        mapX: 8,
-        mapY: 6,
-        units: [
-          { classId: 'ash_executioner', name: '海因里希', level: 7, row: 1, col: 2 },
-          { classId: 'grave_knight', name: '墓园铁盾', level: 7, row: 0, col: 2 },
-          { classId: 'blood_archer', name: '血羽弓手', level: 7, row: 1, col: 0 },
-          { classId: 'cult_arcanist', name: '伊索尔德', level: 7, row: 2, col: 0 },
-        ],
-      },
-    ],
-    rewardGold: 325,
-  },
-  {
-    id: 'act4_eclipse_cathedral_boss',
-    title: '血月大教堂 · 猩红大圣坛',
-    subtitle: '攻破血月大教堂正殿！击败统率圣城四军的高阶黑骑士总帅',
-    act: 4,
-    layers: [6],
+    chapter: 4,
+    battleTypes: ['story'],
     nodeTypes: ['boss'],
-    width: 12,
-    height: 9,
+    width: 28,
+    height: 18,
     objective: 'defeat_boss',
-    layout: [
-      'MM..U..U..MM',
-      'M..C.RR.C..M',
-      '..RR.HH.RR..',
-      '.RRR.UU.RRC.',
-      '.RRRRCCRRRR.',
-      '.RRR.UU.RRC.',
-      '..RR.HH.RR..',
-      'M..C.RR.C..M',
-      'MM..U..U..MM',
-    ],
+    deploymentCap: 7,
+    layout: buildCh4StoryLayout(),
     playerSpawns: [
-      { x: 1, y: 3 },
-      { x: 1, y: 5 },
-      { x: 1, y: 4 },
-      { x: 2, y: 2 },
+      { x: 2, y: 3 }, { x: 2, y: 6 }, { x: 2, y: 8 }, { x: 2, y: 9 },
+      { x: 2, y: 11 }, { x: 2, y: 14 }, { x: 4, y: 7 }, { x: 4, y: 10 },
     ],
     enemies: [
       {
         squadName: '圣坛黑钢总帅亲卫',
         isBoss: true,
-        mapX: 10,
-        mapY: 4,
+        aiRole: 'boss',
+        mapX: 25,
+        mapY: 8,
         units: [
-          { classId: 'grave_knight', name: '黑钢总帅阿撒托斯', level: 11, row: 1, col: 2 },
-          { classId: 'ash_executioner', name: '猩红近卫长', level: 10, row: 0, col: 2 },
-          { classId: 'dread_juggernaut', name: '破城铁甲', level: 10, row: 2, col: 2 },
-          { classId: 'cult_arcanist', name: '血月大女巫', level: 10, row: 0, col: 0 },
-          { classId: 'battle_cleric', name: '大教堂黑牧师', level: 10, row: 2, col: 0 },
+          mkUnit('grave_knight', 11, 1, 2, '黑钢总帅阿撒托斯'),
+          mkUnit('ash_executioner', 10, 0, 2, '猩红斧将'),
+          mkUnit('dread_juggernaut', 10, 2, 2, '破城重甲'),
+          mkUnit('cult_arcanist', 10, 0, 0, '血月大秘师'),
+          mkUnit('battle_cleric', 10, 2, 0, '黑堂牧师'),
         ],
       },
       {
-        squadName: '北侧审判骑士团',
-        mapX: 8,
-        mapY: 1,
+        squadName: '广场中轴先锋团',
+        aiRole: 'aggressive',
+        mapX: 11,
+        mapY: 8,
         units: [
-          { classId: 'tower_templar', name: '圣殿重盾', level: 10, row: 1, col: 2 },
-          { classId: 'black_lancer', name: '黑曜枪骑', level: 10, row: 2, col: 2 },
-          { classId: 'inquisitor', name: '审判执行官', level: 10, row: 0, col: 0 },
-          { classId: 'blood_archer', name: '猩红神射', level: 10, row: 1, col: 0 },
+          mkUnit('tower_templar', 9, 1, 2),
+          mkUnit('ash_executioner', 9, 0, 2),
+          mkUnit('blood_archer', 9, 0, 0),
+          mkUnit('cult_arcanist', 9, 2, 0),
+          mkUnit('battle_cleric', 9, 1, 0),
         ],
       },
       {
-        squadName: '南侧处刑死士营',
-        mapX: 8,
-        mapY: 7,
-        units: [
-          { classId: 'ash_executioner', name: '巨斧督战官', level: 10, row: 1, col: 2 },
-          { classId: 'grave_knight', name: '陵墓铁卫', level: 10, row: 0, col: 2 },
-          { classId: 'cult_arcanist', name: '暗影秘师', level: 10, row: 1, col: 0 },
-          { classId: 'blood_archer', name: '血羽猎手', level: 10, row: 2, col: 0 },
-        ],
-      },
-      {
-        squadName: '正殿前哨铁卫',
-        mapX: 6,
-        mapY: 4,
-        units: [
-          { classId: 'tower_templar', name: '大门守卫', level: 9, row: 1, col: 2 },
-          { classId: 'ash_executioner', name: '重斧卫士', level: 9, row: 0, col: 2 },
-          { classId: 'blood_archer', name: '前庭弓手', level: 9, row: 1, col: 0 },
-        ],
-      },
-    ],
-    rewardGold: 420,
-  },
-
-  // ==========================================================================
-  // ACT 5 · 日蚀深渊（2 阶后期 Lv.12–20 → 关底前升 3 阶！）
-  // ==========================================================================
-  {
-    id: 'act5_l0_abyss_rift',
-    title: '日蚀裂谷 · 深渊前哨',
-    subtitle: '血月教堂地底裂开深渊通道，二阶精锐死灵军团自裂隙蜂拥而出',
-    act: 5,
-    layers: [0],
-    nodeTypes: ['skirmish'],
-    width: 12,
-    height: 8,
-    objective: 'rout',
-    layout: [
-      'MMM.HHH.MMM.',
-      'M..U.R.U..HM',
-      '..RR.H.RRR..',
-      '.RRRRURRRRR.',
-      '.RR..C..RRR.',
-      '..RR.H.RRR..',
-      'M..U.R.U..HM',
-      'MMM.HHH.MMM.',
-    ],
-    playerSpawns: [
-      { x: 1, y: 3 },
-      { x: 1, y: 4 },
-      { x: 2, y: 2 },
-      { x: 2, y: 5 },
-    ],
-    enemies: [
-      {
-        squadName: '裂谷黑骑先锋',
-        mapX: 7,
+        squadName: '北回廊铁骑营',
+        aiRole: 'flank',
+        mapX: 13,
         mapY: 3,
         units: [
-          { classId: 'grave_knight', name: '深渊黑骑', level: 13, row: 1, col: 2 },
-          { classId: 'black_lancer', name: '幽冥枪骑', level: 13, row: 0, col: 2 },
-          { classId: 'cult_arcanist', name: '深渊秘师', level: 13, row: 0, col: 0 },
-          { classId: 'blood_archer', name: '裂谷狙手', level: 13, row: 2, col: 0 },
+          mkUnit('black_lancer', 9, 1, 2),
+          mkUnit('black_lancer', 9, 0, 2),
+          mkUnit('blood_archer', 9, 1, 0),
+          mkUnit('inquisitor', 9, 2, 0),
         ],
       },
       {
-        squadName: '北崖处刑军',
-        mapX: 9,
-        mapY: 1,
+        squadName: '南回廊处刑营',
+        aiRole: 'flank',
+        mapX: 13,
+        mapY: 14,
         units: [
-          { classId: 'ash_executioner', name: '深渊处刑者', level: 13, row: 1, col: 2 },
-          { classId: 'dread_juggernaut', name: '焦铁巨汉', level: 13, row: 2, col: 2 },
-          { classId: 'inquisitor', name: '异端审判者', level: 13, row: 0, col: 0 },
-          { classId: 'battle_cleric', name: '冥火牧师', level: 13, row: 2, col: 0 },
+          mkUnit('ash_executioner', 9, 1, 2),
+          mkUnit('dread_juggernaut', 9, 2, 2),
+          mkUnit('cult_arcanist', 9, 0, 0),
+          mkUnit('blood_archer', 9, 1, 0),
         ],
       },
       {
-        squadName: '南崖血月游骑',
-        mapX: 9,
+        squadName: '中庭堡垒盾阵',
+        aiRole: 'guard',
+        mapX: 16,
+        mapY: 8,
+        units: [
+          mkUnit('grave_knight', 10, 1, 2),
+          mkUnit('tower_templar', 10, 0, 2),
+          mkUnit('inquisitor', 10, 0, 0),
+          mkUnit('battle_cleric', 10, 2, 0),
+          mkUnit('blood_archer', 10, 1, 0),
+        ],
+      },
+      {
+        squadName: '东侧北堡守备团',
+        aiRole: 'guard',
+        mapX: 22,
+        mapY: 3,
+        units: [
+          mkUnit('tower_templar', 10, 1, 2),
+          mkUnit('black_lancer', 10, 2, 2),
+          mkUnit('blood_archer', 10, 0, 0),
+          mkUnit('cult_arcanist', 10, 1, 0),
+        ],
+      },
+      {
+        squadName: '东侧南堡守备团',
+        aiRole: 'guard',
+        mapX: 22,
+        mapY: 14,
+        units: [
+          mkUnit('grave_knight', 10, 1, 2),
+          mkUnit('ash_executioner', 10, 0, 2),
+          mkUnit('cult_arcanist', 10, 1, 0),
+          mkUnit('inquisitor', 10, 2, 0),
+        ],
+      },
+      {
+        squadName: '正殿阶前铁卫',
+        aiRole: 'guard',
+        mapX: 24,
+        mapY: 9,
+        units: [
+          mkUnit('dread_juggernaut', 10, 1, 2),
+          mkUnit('grave_knight', 10, 0, 2),
+          mkUnit('battle_cleric', 10, 0, 0),
+          mkUnit('blood_archer', 10, 2, 0),
+          mkUnit('cult_arcanist', 10, 1, 0),
+        ],
+      },
+      {
+        squadName: '北侧巡逻猎杀队',
+        aiRole: 'aggressive',
+        mapX: 18,
         mapY: 6,
         units: [
-          { classId: 'black_lancer', name: '血月枪将', level: 13, row: 1, col: 2 },
-          { classId: 'grave_knight', name: '冥盾卫', level: 13, row: 0, col: 2 },
-          { classId: 'blood_archer', name: '暗影射手', level: 13, row: 1, col: 0 },
-          { classId: 'cult_arcanist', name: '诅咒女巫', level: 13, row: 2, col: 0 },
+          mkUnit('black_lancer', 9, 1, 2),
+          mkUnit('ash_executioner', 9, 0, 2),
+          mkUnit('blood_archer', 9, 1, 0),
+          mkUnit('inquisitor', 9, 2, 0),
+        ],
+      },
+      {
+        squadName: '南侧巡逻秘术队',
+        aiRole: 'aggressive',
+        mapX: 18,
+        mapY: 11,
+        units: [
+          mkUnit('grave_knight', 9, 1, 2),
+          mkUnit('dread_juggernaut', 9, 2, 2),
+          mkUnit('cult_arcanist', 9, 0, 0),
+          mkUnit('battle_cleric', 9, 1, 0),
         ],
       },
     ],
-    rewardGold: 295,
-  },
-  {
-    id: 'act5_l3_blood_sanctum',
-    title: '猩红血池 · 冥域回廊',
-    subtitle: '血池回廊易守难攻，全员二阶精锐在此展开消耗决战',
-    act: 5,
-    layers: [3],
-    nodeTypes: ['elite'],
-    width: 12,
-    height: 9,
-    objective: 'rout',
-    layout: [
-      'MM..WWWW..MM',
-      'M..U.RR.C..M',
-      '..RR.WW.RR..',
-      '.RRR.BB.RRR.',
-      '..H..CC..H..',
-      '.RRR.BB.RRR.',
-      '..RR.WW.RR..',
-      'M..U.RR.C..M',
-      'MM..WWWW..MM',
-    ],
-    playerSpawns: [
-      { x: 1, y: 3 },
-      { x: 1, y: 5 },
-      { x: 2, y: 2 },
-      { x: 2, y: 6 },
-    ],
-    enemies: [
+    reinforcements: [
       {
-        squadName: '血池中庭重甲团',
-        mapX: 7,
-        mapY: 4,
-        units: [
-          { classId: 'tower_templar', name: '深渊巨盾', level: 16, row: 1, col: 2 },
-          { classId: 'dread_juggernaut', name: '碎城锤手', level: 16, row: 0, col: 2 },
-          { classId: 'ash_executioner', name: '断首斧将', level: 16, row: 2, col: 2 },
-          { classId: 'cult_arcanist', name: '血池大秘师', level: 16, row: 0, col: 0 },
-          { classId: 'battle_cleric', name: '血月司祭', level: 16, row: 2, col: 0 },
-        ],
-      },
-      {
-        squadName: '北岸黑骑营',
-        mapX: 9,
-        mapY: 1,
-        units: [
-          { classId: 'black_lancer', name: '深渊铁骑', level: 16, row: 1, col: 2 },
-          { classId: 'grave_knight', name: '黑钢近卫', level: 16, row: 2, col: 2 },
-          { classId: 'blood_archer', name: '猩红箭手', level: 16, row: 0, col: 0 },
-          { classId: 'inquisitor', name: '暗影审判官', level: 16, row: 1, col: 0 },
-        ],
-      },
-      {
-        squadName: '南岸诅咒祭坛队',
-        mapX: 9,
-        mapY: 7,
-        units: [
-          { classId: 'grave_knight', name: '亡灵盾将', level: 16, row: 1, col: 2 },
-          { classId: 'ash_executioner', name: '处刑重兵', level: 16, row: 0, col: 2 },
-          { classId: 'cult_arcanist', name: '灾厄巫师', level: 16, row: 1, col: 0 },
-          { classId: 'blood_archer', name: '暗羽狙手', level: 16, row: 2, col: 0 },
-        ],
-      },
-    ],
-    rewardGold: 380,
-  },
-  {
-    id: 'act5_dread_citadel_boss',
-    title: '日蚀深渊 · 枯骨大领主降临',
-    subtitle: '三阶深渊首领枯骨大领主亲自镇守裂口！携三阶精锐突破冥域封印',
-    act: 5,
-    layers: [6],
-    nodeTypes: ['boss'],
-    width: 12,
-    height: 9,
-    objective: 'defeat_boss',
-    layout: [
-      'MM..HHHH..MM',
-      'M..C.UU.C..M',
-      '..RR.WW.RR..',
-      '.RRR.BB.RRC.',
-      '.RRRRCCRRRR.',
-      '.RRR.BB.RRC.',
-      '..RR.WW.RR..',
-      'M..C.UU.C..M',
-      'MM..HHHH..MM',
-    ],
-    playerSpawns: [
-      { x: 1, y: 3 },
-      { x: 1, y: 5 },
-      { x: 1, y: 4 },
-      { x: 2, y: 2 },
-    ],
-    enemies: [
-      {
-        squadName: '枯骨大领主冥域亲卫',
-        isBoss: true,
-        mapX: 10,
-        mapY: 4,
-        units: [
-          { classId: 'lich_archon', name: '枯骨大领主拉扎勒斯', level: 4, row: 1, col: 0 },
-          { classId: 'grave_knight', name: '冥王黑骑士', level: 19, row: 1, col: 2 },
-          { classId: 'grave_knight', name: '永夜盾卫', level: 19, row: 0, col: 2 },
-          { classId: 'ash_executioner', name: '冥界处刑官', level: 19, row: 2, col: 2 },
-          { classId: 'cult_arcanist', name: '死灵大秘师', level: 19, row: 0, col: 0 },
-        ],
-      },
-      {
-        squadName: '北侧永夜骑士团',
-        mapX: 8,
-        mapY: 1,
-        units: [
-          { classId: 'black_lancer', name: '深渊枪王', level: 19, row: 1, col: 2 },
-          { classId: 'dread_juggernaut', name: '黑铁破城将', level: 19, row: 0, col: 2 },
-          { classId: 'blood_archer', name: '日蚀神射', level: 19, row: 1, col: 0 },
-          { classId: 'battle_cleric', name: '深渊祭司', level: 19, row: 2, col: 0 },
-        ],
-      },
-      {
-        squadName: '南侧血月处刑营',
-        mapX: 8,
-        mapY: 7,
-        units: [
-          { classId: 'ash_executioner', name: '断魂巨斧', level: 19, row: 1, col: 2 },
-          { classId: 'tower_templar', name: '黑钢壁垒', level: 19, row: 2, col: 2 },
-          { classId: 'cult_arcanist', name: '冥火巫师', level: 19, row: 0, col: 0 },
-          { classId: 'inquisitor', name: '血月审判者', level: 19, row: 2, col: 0 },
-        ],
-      },
-      {
-        squadName: '裂口死灵前锋',
-        mapX: 6,
-        mapY: 4,
-        units: [
-          { classId: 'grave_knight', name: '白骨骑将', level: 18, row: 1, col: 2 },
-          { classId: 'ash_executioner', name: '焦灰斧手', level: 18, row: 0, col: 2 },
-          { classId: 'blood_archer', name: '血羽狙击手', level: 18, row: 1, col: 0 },
-          { classId: 'cult_arcanist', name: '暗影术士', level: 18, row: 2, col: 0 },
+        turn: 4,
+        announcement: '大教堂侧门杀出黑曜铁骑增援团！',
+        enemies: [
+          {
+            squadName: '圣城北门骑兵援军',
+            aiRole: 'flank',
+            mapX: 26,
+            mapY: 3,
+            units: [
+              mkUnit('black_lancer', 10, 1, 2),
+              mkUnit('black_lancer', 10, 0, 2),
+              mkUnit('blood_archer', 10, 1, 0),
+              mkUnit('inquisitor', 10, 2, 0),
+            ],
+          },
+          {
+            squadName: '圣城南门重斧援军',
+            aiRole: 'aggressive',
+            mapX: 26,
+            mapY: 14,
+            units: [
+              mkUnit('ash_executioner', 10, 1, 2),
+              mkUnit('grave_knight', 10, 2, 2),
+              mkUnit('cult_arcanist', 10, 0, 0),
+              mkUnit('battle_cleric', 10, 1, 0),
+            ],
+          },
         ],
       },
     ],
@@ -947,213 +899,879 @@ export const CUSTOM_STAGES: CustomStageDef[] = [
   },
 
   // ==========================================================================
-  // ACT 6 · 终末王座（3 阶巅峰决战！敌人 T3 Lv.4–14 + 终末双王）
+  // CHAPTER 5 STORY BATTLE (28x20 · Survive 7 Turns OR Rout · Snow Ridge + T3 Lich)
   // ==========================================================================
   {
-    id: 'act6_l0_ashen_stair',
-    title: '王座长阶 · 猩红御林军',
-    subtitle: '登上通往终末王座的灰烬天阶，直面三阶猩红御林精锐',
-    act: 6,
-    layers: [0],
-    nodeTypes: ['skirmish'],
-    width: 12,
-    height: 8,
-    objective: 'rout',
-    layout: [
-      'MM..HHHH..MM',
-      'M..R.CC.R..M',
-      '..RR.UU.RR..',
-      '.RRRRRRRRRR.',
-      '.RRRRRRRRRR.',
-      '..RR.UU.RR..',
-      'M..R.CC.R..M',
-      'MM..HHHH..MM',
-    ],
+    id: 'ch5_story_eclipse_defense',
+    title: '日蚀雪岭 · 铁壁合围战',
+    subtitle: '依托雪岭三座堡垒坚守 7 回合迎候帝国主力合围（若直接全歼敌军亦可提前大捷！）',
+    act: 5,
+    chapter: 5,
+    battleTypes: ['story'],
+    nodeTypes: ['boss'],
+    width: 28,
+    height: 20,
+    objective: 'survive_turns',
+    surviveTurnsTarget: 7,
+    deploymentCap: 8,
+    layout: buildCh5StoryLayout(),
     playerSpawns: [
-      { x: 1, y: 3 },
-      { x: 1, y: 4 },
-      { x: 2, y: 2 },
-      { x: 2, y: 5 },
+      { x: 5, y: 6 }, { x: 6, y: 6 }, { x: 5, y: 10 }, { x: 6, y: 10 },
+      { x: 5, y: 13 }, { x: 6, y: 13 }, { x: 4, y: 8 }, { x: 4, y: 12 },
     ],
     enemies: [
       {
-        squadName: '天阶铁壁近卫团',
-        mapX: 7,
-        mapY: 3,
+        squadName: '枯骨大领主冥域亲卫',
+        isBoss: true,
+        aiRole: 'boss',
+        mapX: 25,
+        mapY: 10,
         units: [
-          { classId: 'siege_colossus', name: '黑钢巨像', level: 5, row: 1, col: 2 },
-          { classId: 'grave_knight', name: '王座黑骑', level: 20, row: 0, col: 2 },
-          { classId: 'eclipse_deadeye', name: '蚀月神射', level: 5, row: 0, col: 0 },
-          { classId: 'void_sovereign', name: '深渊咒主', level: 5, row: 2, col: 0 },
+          mkUnit('lich_archon', 4, 1, 0, '枯骨大领主拉扎勒斯'),
+          mkUnit('grave_knight', 19, 1, 2, '冥王黑骑士'),
+          mkUnit('grave_knight', 19, 0, 2, '永夜盾卫'),
+          mkUnit('ash_executioner', 19, 2, 2, '深渊处刑官'),
+          mkUnit('cult_arcanist', 19, 0, 0, '死灵大秘师'),
         ],
       },
       {
-        squadName: '北阶苍穹黑骑队',
-        mapX: 9,
-        mapY: 1,
-        units: [
-          { classId: 'abyss_cataphract', name: '黑曜铁骑皇', level: 5, row: 1, col: 2 },
-          { classId: 'ash_executioner', name: '御林斧将', level: 20, row: 2, col: 2 },
-          { classId: 'grand_inquisitor', name: '血月大审判长', level: 5, row: 0, col: 0 },
-          { classId: 'blood_archer', name: '猩红狙手', level: 20, row: 1, col: 0 },
-        ],
-      },
-      {
-        squadName: '南阶焚天秘术营',
-        mapX: 9,
+        squadName: '雪岭北路强袭团',
+        aiRole: 'aggressive',
+        mapX: 13,
         mapY: 6,
         units: [
-          { classId: 'dawn_paladin', name: '堕落圣骑', level: 5, row: 1, col: 2 },
-          { classId: 'grave_knight', name: '王庭铁盾', level: 20, row: 0, col: 2 },
-          { classId: 'solar_archmage', name: '焦焰大魔导', level: 5, row: 1, col: 0 },
-          { classId: 'cult_arcanist', name: '血月大祭司', level: 20, row: 2, col: 0 },
+          mkUnit('black_lancer', 17, 1, 2),
+          mkUnit('ash_executioner', 17, 0, 2),
+          mkUnit('blood_archer', 17, 0, 0),
+          mkUnit('inquisitor', 17, 2, 0),
+          mkUnit('battle_cleric', 17, 1, 0),
         ],
       },
-    ],
-    rewardGold: 360,
-  },
-  {
-    id: 'act6_l3_crimson_bastion',
-    title: '血月内城 · 四方绝阵',
-    subtitle: '内城四座堡垒互为犄角，唯有三阶全盛军阵方可一举粉碎',
-    act: 6,
-    layers: [3],
-    nodeTypes: ['elite'],
-    width: 12,
-    height: 9,
-    objective: 'rout',
-    layout: [
-      'MM..C..C..MM',
-      'M..RR..RR..M',
-      '..R.HHHH.R..',
-      '.RRR.UU.RRR.',
-      '.RRRRCCRRRR.',
-      '.RRR.UU.RRR.',
-      '..R.HHHH.R..',
-      'M..RR..RR..M',
-      'MM..C..C..MM',
-    ],
-    playerSpawns: [
-      { x: 1, y: 3 },
-      { x: 1, y: 5 },
-      { x: 1, y: 4 },
-      { x: 2, y: 2 },
-    ],
-    enemies: [
       {
-        squadName: '内城督军主阵',
-        mapX: 7,
+        squadName: '雪岭中路破城营',
+        aiRole: 'aggressive',
+        mapX: 13,
+        mapY: 10,
+        units: [
+          mkUnit('dread_juggernaut', 17, 1, 2),
+          mkUnit('tower_templar', 17, 0, 2),
+          mkUnit('cult_arcanist', 17, 0, 0),
+          mkUnit('blood_archer', 17, 2, 0),
+          mkUnit('battle_cleric', 17, 1, 0),
+        ],
+      },
+      {
+        squadName: '雪岭南路死灵团',
+        aiRole: 'aggressive',
+        mapX: 13,
+        mapY: 13,
+        units: [
+          mkUnit('grave_knight', 17, 1, 2),
+          mkUnit('ash_executioner', 17, 2, 2),
+          mkUnit('cult_arcanist', 17, 0, 0),
+          mkUnit('blood_archer', 17, 1, 0),
+          mkUnit('inquisitor', 17, 2, 0),
+        ],
+      },
+      {
+        squadName: '北林游骑包抄队',
+        aiRole: 'flank',
+        mapX: 15,
         mapY: 4,
         units: [
-          { classId: 'crimson_warlord', name: '血月先锋督军', level: 8, row: 1, col: 2 },
-          { classId: 'siege_colossus', name: '破城巨像', level: 8, row: 0, col: 2 },
-          { classId: 'void_sovereign', name: '灾厄尊主', level: 8, row: 0, col: 0 },
-          { classId: 'eclipse_deadeye', name: '蚀月统帅', level: 8, row: 2, col: 0 },
+          mkUnit('black_lancer', 18, 1, 2),
+          mkUnit('black_lancer', 18, 0, 2),
+          mkUnit('blood_archer', 18, 1, 0),
+          mkUnit('cult_arcanist', 18, 2, 0),
         ],
       },
       {
-        squadName: '北堡铁骑卫队',
-        mapX: 8,
-        mapY: 1,
+        squadName: '南林暗影突击队',
+        aiRole: 'flank',
+        mapX: 15,
+        mapY: 15,
         units: [
-          { classId: 'abyss_cataphract', name: '苍穹黑骑', level: 8, row: 1, col: 2 },
-          { classId: 'dawn_paladin', name: '黑誓圣骑', level: 8, row: 2, col: 2 },
-          { classId: 'grand_inquisitor', name: '审判长', level: 8, row: 0, col: 0 },
-          { classId: 'solar_archmage', name: '炽炎魔导', level: 8, row: 1, col: 0 },
+          mkUnit('ash_executioner', 18, 1, 2),
+          mkUnit('black_lancer', 18, 2, 2),
+          mkUnit('blood_archer', 18, 0, 0),
+          mkUnit('inquisitor', 18, 1, 0),
         ],
       },
       {
-        squadName: '南堡死灵御卫',
-        mapX: 8,
+        squadName: '中堡督战队',
+        aiRole: 'guard',
+        mapX: 15,
+        mapY: 6,
+        units: [
+          mkUnit('tower_templar', 18, 1, 2),
+          mkUnit('grave_knight', 18, 0, 2),
+          mkUnit('cult_arcanist', 18, 0, 0),
+          mkUnit('battle_cleric', 18, 2, 0),
+        ],
+      },
+      {
+        squadName: '南堡铁卫团',
+        aiRole: 'guard',
+        mapX: 15,
+        mapY: 13,
+        units: [
+          mkUnit('grave_knight', 18, 1, 2),
+          mkUnit('dread_juggernaut', 18, 2, 2),
+          mkUnit('blood_archer', 18, 0, 0),
+          mkUnit('battle_cleric', 18, 1, 0),
+        ],
+      },
+      {
+        squadName: '东岭预备骑兵',
+        aiRole: 'aggressive',
+        mapX: 21,
         mapY: 7,
         units: [
-          { classId: 'lich_archon', name: '冥域司祭', level: 8, row: 1, col: 0 },
-          { classId: 'grave_knight', name: '黑钢盾卫', level: 20, row: 1, col: 2 },
-          { classId: 'ash_executioner', name: '猩红处刑长', level: 20, row: 0, col: 2 },
-          { classId: 'eclipse_deadeye', name: '血月箭皇', level: 8, row: 2, col: 0 },
+          mkUnit('black_lancer', 18, 1, 2),
+          mkUnit('ash_executioner', 18, 0, 2),
+          mkUnit('blood_archer', 18, 1, 0),
+          mkUnit('cult_arcanist', 18, 2, 0),
+        ],
+      },
+      {
+        squadName: '东岭重甲纵队',
+        aiRole: 'aggressive',
+        mapX: 21,
+        mapY: 12,
+        units: [
+          mkUnit('dread_juggernaut', 18, 1, 2),
+          mkUnit('grave_knight', 18, 0, 2),
+          mkUnit('inquisitor', 18, 0, 0),
+          mkUnit('battle_cleric', 18, 2, 0),
+        ],
+      },
+      {
+        squadName: '要塞内门近卫',
+        aiRole: 'guard',
+        mapX: 23,
+        mapY: 10,
+        units: [
+          mkUnit('tower_templar', 19, 1, 2),
+          mkUnit('ash_executioner', 19, 0, 2),
+          mkUnit('cult_arcanist', 19, 0, 0),
+          mkUnit('blood_archer', 19, 2, 0),
+          mkUnit('battle_cleric', 19, 1, 0),
         ],
       },
     ],
-    rewardGold: 460,
-  },
-  {
-    id: 'act6_final_throne_boss',
-    title: '终末王座 · 血月双王终局',
-    subtitle: '最终决战！直面猩红铁冠督军与枯骨大领主双王联袂的灭世军阵',
-    act: 6,
-    layers: [6],
-    nodeTypes: ['boss'],
-    width: 12,
-    height: 9,
-    objective: 'defeat_boss',
-    layout: [
-      'MM..U..U..MM',
-      'M..C.RR.C..M',
-      '..RR.HH.RR..',
-      '.RRR.CC.RRC.',
-      '.RRRRCCRRRR.',
-      '.RRR.CC.RRC.',
-      '..RR.HH.RR..',
-      'M..C.RR.C..M',
-      'MM..U..U..MM',
+    reinforcements: [
+      {
+        turn: 3,
+        announcement: '日蚀裂谷东侧涌出第一波深渊冲锋队！',
+        enemies: [
+          {
+            squadName: '深渊第一增援骑兵',
+            aiRole: 'flank',
+            mapX: 26,
+            mapY: 6,
+            units: [
+              mkUnit('black_lancer', 18, 1, 2),
+              mkUnit('black_lancer', 18, 0, 2),
+              mkUnit('blood_archer', 18, 1, 0),
+              mkUnit('cult_arcanist', 18, 2, 0),
+            ],
+          },
+        ],
+      },
+      {
+        turn: 5,
+        announcement: '枯骨大领主召来第二波死灵精锐发起猛攻！',
+        enemies: [
+          {
+            squadName: '深渊第二增援重兵',
+            aiRole: 'aggressive',
+            mapX: 26,
+            mapY: 13,
+            units: [
+              mkUnit('grave_knight', 19, 1, 2),
+              mkUnit('ash_executioner', 19, 0, 2),
+              mkUnit('dread_juggernaut', 19, 2, 2),
+              mkUnit('battle_cleric', 19, 1, 0),
+            ],
+          },
+        ],
+      },
     ],
+    rewardGold: 560,
+  },
+
+  // ==========================================================================
+  // CHAPTER 6 FINAL STORY BATTLE (30x20 · Defeat Twin Sovereigns · 12 Squads!)
+  // ==========================================================================
+  {
+    id: 'ch6_story_final_throne',
+    title: '终末王座 · 八路三阶大决战',
+    subtitle: '铁誓八杰全员齐发！横渡三座王城大桥，击溃猩红督军与巫妖双王迎来圆满凯旋',
+    act: 6,
+    chapter: 6,
+    battleTypes: ['story'],
+    nodeTypes: ['boss'],
+    width: 30,
+    height: 20,
+    objective: 'defeat_boss',
+    deploymentCap: 8,
+    layout: buildCh6StoryLayout(),
     playerSpawns: [
-      { x: 1, y: 3 },
-      { x: 1, y: 5 },
-      { x: 1, y: 4 },
-      { x: 2, y: 2 },
+      { x: 2, y: 4 }, { x: 2, y: 7 }, { x: 2, y: 9 }, { x: 2, y: 10 },
+      { x: 2, y: 12 }, { x: 2, y: 15 }, { x: 4, y: 8 }, { x: 4, y: 11 },
     ],
     enemies: [
       {
         squadName: '终末王座 · 双王审判团',
         isBoss: true,
-        mapX: 10,
+        aiRole: 'boss',
+        mapX: 27,
+        mapY: 9,
+        units: [
+          mkUnit('crimson_warlord', 12, 1, 2, '猩红铁冠督军巴尔萨泽'),
+          mkUnit('lich_archon', 11, 1, 0, '枯骨大领主阿撒托斯'),
+          mkUnit('siege_colossus', 11, 0, 2, '王座巨像'),
+          mkUnit('abyss_cataphract', 11, 2, 2, '血月魔骑皇'),
+          mkUnit('void_sovereign', 11, 0, 0, '深渊灾厄女皇'),
+          mkUnit('grand_inquisitor', 11, 2, 0, '终末大审判长'),
+        ],
+      },
+      {
+        squadName: '西岸北路御林前锋',
+        aiRole: 'aggressive',
+        mapX: 11,
         mapY: 4,
         units: [
-          { classId: 'crimson_warlord', name: '血月暴君巴尔萨泽', level: 13, row: 1, col: 2 },
-          { classId: 'lich_archon', name: '永夜巫妖王阿撒托斯', level: 12, row: 1, col: 0 },
-          { classId: 'siege_colossus', name: '王座巨像', level: 12, row: 0, col: 2 },
-          { classId: 'abyss_cataphract', name: '血月魔骑皇', level: 12, row: 2, col: 2 },
-          { classId: 'void_sovereign', name: '深渊灾厄女皇', level: 12, row: 0, col: 0 },
-          { classId: 'grand_inquisitor', name: '终末大审判长', level: 12, row: 2, col: 0 },
+          mkUnit('abyss_cataphract', 7, 1, 2),
+          mkUnit('grave_knight', 18, 0, 2),
+          mkUnit('eclipse_deadeye', 7, 0, 0),
+          mkUnit('cult_arcanist', 18, 2, 0),
+          mkUnit('battle_cleric', 18, 1, 0),
         ],
       },
       {
-        squadName: '北翼铁誓叛军主力',
-        mapX: 8,
-        mapY: 1,
+        squadName: '西岸中桥重甲营',
+        aiRole: 'aggressive',
+        mapX: 11,
+        mapY: 9,
         units: [
-          { classId: 'dawn_paladin', name: '堕落圣盾皇', level: 11, row: 1, col: 2 },
-          { classId: 'abyss_cataphract', name: '黑曜魔骑', level: 11, row: 2, col: 2 },
-          { classId: 'eclipse_deadeye', name: '日蚀神箭', level: 11, row: 0, col: 0 },
-          { classId: 'solar_archmage', name: '焚天黑炎师', level: 11, row: 1, col: 0 },
-          { classId: 'grand_inquisitor', name: '血月审判官', level: 11, row: 2, col: 0 },
+          mkUnit('dawn_paladin', 7, 1, 2),
+          mkUnit('ash_executioner', 18, 0, 2),
+          mkUnit('dread_juggernaut', 18, 2, 2),
+          mkUnit('void_sovereign', 7, 0, 0),
+          mkUnit('battle_cleric', 18, 2, 0),
         ],
       },
       {
-        squadName: '南翼永夜死灵大军',
-        mapX: 8,
-        mapY: 7,
+        squadName: '西岸南路突击团',
+        aiRole: 'flank',
+        mapX: 11,
+        mapY: 15,
         units: [
-          { classId: 'siege_colossus', name: '冥铁重像', level: 11, row: 1, col: 2 },
-          { classId: 'crimson_warlord', name: '猩红战将', level: 11, row: 0, col: 2 },
-          { classId: 'lich_archon', name: '深渊大巫妖', level: 11, row: 1, col: 0 },
-          { classId: 'void_sovereign', name: '永夜咒主', level: 11, row: 2, col: 0 },
-          { classId: 'eclipse_deadeye', name: '血羽弓皇', level: 11, row: 0, col: 0 },
+          mkUnit('abyss_cataphract', 7, 1, 2),
+          mkUnit('black_lancer', 18, 2, 2),
+          mkUnit('eclipse_deadeye', 7, 0, 0),
+          mkUnit('blood_archer', 18, 1, 0),
+          mkUnit('inquisitor', 18, 2, 0),
         ],
       },
       {
-        squadName: '王座前殿皇家亲卫',
-        mapX: 6,
+        squadName: '北桥堡垒守卫军',
+        aiRole: 'guard',
+        mapX: 16,
         mapY: 4,
         units: [
-          { classId: 'dawn_paladin', name: '黑曜重盾', level: 10, row: 1, col: 2 },
-          { classId: 'siege_colossus', name: '破阵铁卫', level: 10, row: 0, col: 2 },
-          { classId: 'solar_archmage', name: '猩红大法师', level: 10, row: 1, col: 0 },
-          { classId: 'eclipse_deadeye', name: '王庭神射', level: 10, row: 2, col: 0 },
+          mkUnit('dawn_paladin', 8, 1, 2),
+          mkUnit('grave_knight', 19, 0, 2),
+          mkUnit('eclipse_deadeye', 8, 0, 0),
+          mkUnit('solar_archmage', 8, 2, 0),
+          mkUnit('battle_cleric', 19, 1, 0),
+        ],
+      },
+      {
+        squadName: '中桥内堡督战军',
+        aiRole: 'guard',
+        mapX: 18,
+        mapY: 9,
+        units: [
+          mkUnit('crimson_warlord', 8, 1, 2),
+          mkUnit('dread_juggernaut', 19, 0, 2),
+          mkUnit('void_sovereign', 8, 0, 0),
+          mkUnit('blood_archer', 19, 2, 0),
+          mkUnit('inquisitor', 19, 1, 0),
+        ],
+      },
+      {
+        squadName: '南桥堡垒死灵军',
+        aiRole: 'guard',
+        mapX: 16,
+        mapY: 15,
+        units: [
+          mkUnit('lich_archon', 8, 1, 0),
+          mkUnit('siege_colossus', 8, 1, 2),
+          mkUnit('grave_knight', 19, 0, 2),
+          mkUnit('cult_arcanist', 19, 0, 0),
+          mkUnit('blood_archer', 19, 2, 0),
+        ],
+      },
+      {
+        squadName: '内城北翼苍穹骑团',
+        aiRole: 'flank',
+        mapX: 21,
+        mapY: 4,
+        units: [
+          mkUnit('abyss_cataphract', 8, 1, 2),
+          mkUnit('black_lancer', 19, 0, 2),
+          mkUnit('eclipse_deadeye', 8, 0, 0),
+          mkUnit('cult_arcanist', 19, 2, 0),
+          mkUnit('inquisitor', 19, 1, 0),
+        ],
+      },
+      {
+        squadName: '内城南翼修罗剑团',
+        aiRole: 'flank',
+        mapX: 21,
+        mapY: 15,
+        units: [
+          mkUnit('asura_blademaster', 8, 1, 2),
+          mkUnit('ash_executioner', 19, 2, 2),
+          mkUnit('ballista_warden', 8, 0, 0),
+          mkUnit('cult_arcanist', 19, 1, 0),
+          mkUnit('battle_cleric', 19, 2, 0),
+        ],
+      },
+      {
+        squadName: '王庭北堡重装卫队',
+        aiRole: 'guard',
+        mapX: 23,
+        mapY: 4,
+        units: [
+          mkUnit('dawn_paladin', 9, 1, 2),
+          mkUnit('siege_colossus', 9, 0, 2),
+          mkUnit('cult_arcanist', 20, 0, 0),
+          mkUnit('eclipse_deadeye', 9, 2, 0),
+          mkUnit('battle_cleric', 20, 1, 0),
+        ],
+      },
+      {
+        squadName: '王庭南堡灾厄卫队',
+        aiRole: 'guard',
+        mapX: 23,
+        mapY: 15,
+        units: [
+          mkUnit('siege_colossus', 9, 1, 2),
+          mkUnit('ash_executioner', 20, 2, 2),
+          mkUnit('void_sovereign', 9, 0, 0),
+          mkUnit('grand_inquisitor', 9, 1, 0),
+          mkUnit('blood_archer', 20, 2, 0),
+        ],
+      },
+      {
+        squadName: '王座阶前皇家铁卫',
+        aiRole: 'guard',
+        mapX: 26,
+        mapY: 10,
+        units: [
+          mkUnit('dawn_paladin', 9, 1, 2),
+          mkUnit('crimson_warlord', 9, 0, 2),
+          mkUnit('grave_knight', 20, 2, 2),
+          mkUnit('seraph_archbishop', 9, 0, 0),
+          mkUnit('solar_archmage', 9, 2, 0),
         ],
       },
     ],
-    rewardGold: 620,
+    reinforcements: [
+      {
+        turn: 5,
+        announcement: '王座侧殿冲出两支血月皇家禁卫援军！',
+        enemies: [
+          {
+            squadName: '皇家禁卫北翼援军',
+            aiRole: 'flank',
+            mapX: 28,
+            mapY: 4,
+            units: [
+              mkUnit('abyss_cataphract', 11, 1, 2),
+              mkUnit('imperial_dragoon', 11, 0, 2),
+              mkUnit('eclipse_deadeye', 11, 1, 0),
+              mkUnit('solar_archmage', 11, 2, 0),
+            ],
+          },
+          {
+            squadName: '皇家禁卫南翼援军',
+            aiRole: 'aggressive',
+            mapX: 28,
+            mapY: 15,
+            units: [
+              mkUnit('siege_colossus', 11, 1, 2),
+              mkUnit('asura_blademaster', 11, 2, 2),
+              mkUnit('void_sovereign', 11, 0, 0),
+              mkUnit('grand_inquisitor', 11, 1, 0),
+            ],
+          },
+        ],
+      },
+    ],
+    rewardGold: 720,
+  },
+
+  // ==========================================================================
+  // CURATED RANDOM-POOL TEMPLATES (Skirmish 16x12 & Elite 20x14)
+  // ==========================================================================
+  {
+    id: 'tpl_ch1_skirmish_village',
+    title: '灰烬村落 · 解围哨战',
+    subtitle: '驱逐盘踞在边境村落与林道间的叛军斥候，顺势光复村庄获得补给',
+    act: 1,
+    chapter: 1,
+    battleTypes: ['skirmish'],
+    nodeTypes: ['skirmish'],
+    width: 16,
+    height: 12,
+    objective: 'rout',
+    layout: buildSkirmishVillageLayout(),
+    playerSpawns: [
+      { x: 2, y: 5 }, { x: 2, y: 6 }, { x: 3, y: 4 }, { x: 3, y: 7 },
+    ],
+    enemies: [
+      {
+        squadName: '林道斥候队',
+        aiRole: 'aggressive',
+        mapX: 9,
+        mapY: 5,
+        units: [
+          mkUnit('raider_bandit', 1, 1, 2),
+          mkUnit('poacher_crossbow', 1, 1, 0),
+        ],
+      },
+      {
+        squadName: '堡垒哨备营',
+        aiRole: 'guard',
+        mapX: 11,
+        mapY: 5,
+        units: [
+          mkUnit('bone_pikeman', 2, 1, 2),
+          mkUnit('raider_bandit', 2, 0, 2),
+          mkUnit('heretic_preacher', 2, 1, 0),
+        ],
+      },
+      {
+        squadName: '南村游骑斥候',
+        aiRole: 'flank',
+        mapX: 12,
+        mapY: 9,
+        units: [
+          mkUnit('dread_outrider', 2, 1, 2),
+          mkUnit('poacher_crossbow', 2, 0, 0),
+        ],
+      },
+    ],
+    rewardGold: 110,
+  },
+  {
+    id: 'tpl_ch1_elite_twin_bridges',
+    title: '黑松双桥 · 精锐截击战',
+    subtitle: '强攻双桥堡垒防线，击溃叛军精锐守备连',
+    act: 1,
+    chapter: 1,
+    battleTypes: ['elite'],
+    nodeTypes: ['elite'],
+    width: 20,
+    height: 14,
+    objective: 'rout',
+    layout: buildEliteBridgeFortLayout(),
+    playerSpawns: [
+      { x: 2, y: 4 }, { x: 2, y: 6 }, { x: 2, y: 8 }, { x: 2, y: 9 }, { x: 4, y: 5 },
+    ],
+    enemies: [
+      {
+        squadName: '北桥精锐盾营',
+        aiRole: 'guard',
+        mapX: 12,
+        mapY: 4,
+        units: [
+          mkUnit('bone_pikeman', 4, 1, 2),
+          mkUnit('raider_bandit', 4, 0, 2),
+          mkUnit('poacher_crossbow', 4, 1, 0),
+        ],
+      },
+      {
+        squadName: '南桥炼金卫队',
+        aiRole: 'guard',
+        mapX: 12,
+        mapY: 9,
+        units: [
+          mkUnit('bone_pikeman', 4, 1, 2),
+          mkUnit('plague_alchemist', 4, 0, 0),
+          mkUnit('heretic_preacher', 4, 2, 0),
+        ],
+      },
+      {
+        squadName: '河岸黑鸦游骑',
+        aiRole: 'flank',
+        mapX: 15,
+        mapY: 3,
+        units: [
+          mkUnit('dread_outrider', 4, 1, 2),
+          mkUnit('dread_outrider', 4, 0, 2),
+          mkUnit('poacher_crossbow', 4, 1, 0),
+        ],
+      },
+      {
+        squadName: '东堡精锐督战营',
+        aiRole: 'guard',
+        mapX: 16,
+        mapY: 6,
+        units: [
+          mkUnit('bone_pikeman', 5, 1, 2),
+          mkUnit('raider_bandit', 5, 0, 2),
+          mkUnit('plague_alchemist', 5, 0, 0),
+          mkUnit('poacher_crossbow', 5, 2, 0),
+        ],
+      },
+      {
+        squadName: '南岸伏击连',
+        aiRole: 'aggressive',
+        mapX: 15,
+        mapY: 11,
+        units: [
+          mkUnit('raider_bandit', 4, 1, 2),
+          mkUnit('dread_outrider', 4, 2, 2),
+          mkUnit('heretic_preacher', 4, 0, 0),
+        ],
+      },
+    ],
+    rewardGold: 185,
+  },
+  {
+    id: 'tpl_ch2_elite_marsh_bridges',
+    title: '枯骨双桥 · 瘟疫精锐营',
+    subtitle: '突破死灵与瘟疫炼金师联手把守的双桥防线',
+    act: 2,
+    chapter: 2,
+    battleTypes: ['elite'],
+    nodeTypes: ['elite'],
+    width: 20,
+    height: 14,
+    objective: 'rout',
+    layout: buildEliteBridgeFortLayout(),
+    playerSpawns: [
+      { x: 2, y: 4 }, { x: 2, y: 6 }, { x: 2, y: 8 }, { x: 2, y: 9 }, { x: 4, y: 5 },
+    ],
+    enemies: [
+      {
+        squadName: '北桥白骨盾营',
+        aiRole: 'guard',
+        mapX: 12,
+        mapY: 4,
+        units: [
+          mkUnit('bone_pikeman', 11, 1, 2),
+          mkUnit('bone_pikeman', 11, 0, 2),
+          mkUnit('plague_alchemist', 11, 0, 0),
+          mkUnit('poacher_crossbow', 11, 2, 0),
+        ],
+      },
+      {
+        squadName: '南桥异端法阵营',
+        aiRole: 'guard',
+        mapX: 12,
+        mapY: 9,
+        units: [
+          mkUnit('bone_pikeman', 11, 1, 2),
+          mkUnit('raider_bandit', 11, 2, 2),
+          mkUnit('heretic_preacher', 11, 0, 0),
+          mkUnit('plague_alchemist', 11, 2, 0),
+        ],
+      },
+      {
+        squadName: '东岸鸦骑突击队',
+        aiRole: 'flank',
+        mapX: 15,
+        mapY: 3,
+        units: [
+          mkUnit('dread_outrider', 11, 1, 2),
+          mkUnit('dread_outrider', 11, 0, 2),
+          mkUnit('poacher_crossbow', 11, 1, 0),
+        ],
+      },
+      {
+        squadName: '东堡死灵督战队',
+        aiRole: 'guard',
+        mapX: 16,
+        mapY: 6,
+        units: [
+          mkUnit('bone_pikeman', 12, 1, 2),
+          mkUnit('raider_bandit', 12, 0, 2),
+          mkUnit('heretic_preacher', 12, 0, 0),
+          mkUnit('plague_alchemist', 12, 2, 0),
+        ],
+      },
+      {
+        squadName: '南村劫掠营',
+        aiRole: 'aggressive',
+        mapX: 15,
+        mapY: 11,
+        units: [
+          mkUnit('raider_bandit', 11, 1, 2),
+          mkUnit('dread_outrider', 11, 2, 2),
+          mkUnit('poacher_crossbow', 11, 0, 0),
+          mkUnit('plague_alchemist', 11, 2, 0),
+        ],
+      },
+    ],
+    rewardGold: 240,
+  },
+  {
+    id: 'tpl_ch3_elite_citadel_outpost',
+    title: '古堡外桥 · 血月督战营',
+    subtitle: '攻破铁誓古堡外围双桥要塞，剪除叛军外围羽翼',
+    act: 3,
+    chapter: 3,
+    battleTypes: ['elite'],
+    nodeTypes: ['elite'],
+    width: 20,
+    height: 14,
+    objective: 'rout',
+    layout: buildEliteBridgeFortLayout(),
+    playerSpawns: [
+      { x: 2, y: 4 }, { x: 2, y: 6 }, { x: 2, y: 8 }, { x: 2, y: 9 }, { x: 4, y: 5 }, { x: 4, y: 8 },
+    ],
+    enemies: [
+      {
+        squadName: '北桥铁盾营',
+        aiRole: 'guard',
+        mapX: 12,
+        mapY: 4,
+        units: [
+          mkUnit('bone_pikeman', 17, 1, 2),
+          mkUnit('raider_bandit', 17, 0, 2),
+          mkUnit('poacher_crossbow', 17, 0, 0),
+          mkUnit('heretic_preacher', 17, 2, 0),
+        ],
+      },
+      {
+        squadName: '南桥处刑先锋',
+        aiRole: 'guard',
+        mapX: 12,
+        mapY: 9,
+        units: [
+          mkUnit('bone_pikeman', 17, 1, 2),
+          mkUnit('dread_outrider', 17, 2, 2),
+          mkUnit('plague_alchemist', 17, 0, 0),
+          mkUnit('poacher_crossbow', 17, 2, 0),
+        ],
+      },
+      {
+        squadName: '北岸游骑精锐',
+        aiRole: 'flank',
+        mapX: 15,
+        mapY: 3,
+        units: [
+          mkUnit('dread_outrider', 17, 1, 2),
+          mkUnit('dread_outrider', 17, 0, 2),
+          mkUnit('raider_bandit', 17, 2, 2),
+          mkUnit('poacher_crossbow', 17, 1, 0),
+        ],
+      },
+      {
+        squadName: '东堡总哨队',
+        aiRole: 'guard',
+        mapX: 16,
+        mapY: 6,
+        units: [
+          mkUnit('grave_knight', 2, 1, 2),
+          mkUnit('bone_pikeman', 18, 0, 2),
+          mkUnit('heretic_preacher', 18, 0, 0),
+          mkUnit('plague_alchemist', 18, 2, 0),
+        ],
+      },
+      {
+        squadName: '南村重斧连',
+        aiRole: 'aggressive',
+        mapX: 15,
+        mapY: 11,
+        units: [
+          mkUnit('raider_bandit', 17, 1, 2),
+          mkUnit('bone_pikeman', 17, 0, 2),
+          mkUnit('poacher_crossbow', 17, 0, 0),
+          mkUnit('heretic_preacher', 17, 2, 0),
+        ],
+      },
+    ],
+    rewardGold: 290,
+  },
+  {
+    id: 'tpl_ch4_elite_cathedral_bridge',
+    title: '圣城护城桥 · 二阶骑士团',
+    subtitle: '正面迎击血月圣城外围的二阶黑骑士与猩红狙杀手联军',
+    act: 4,
+    chapter: 4,
+    battleTypes: ['elite'],
+    nodeTypes: ['elite'],
+    width: 20,
+    height: 14,
+    objective: 'rout',
+    layout: buildEliteBridgeFortLayout(),
+    playerSpawns: [
+      { x: 2, y: 4 }, { x: 2, y: 6 }, { x: 2, y: 8 }, { x: 2, y: 9 }, { x: 4, y: 5 }, { x: 4, y: 8 },
+    ],
+    enemies: [
+      {
+        squadName: '北桥黑骑团',
+        aiRole: 'guard',
+        mapX: 12,
+        mapY: 4,
+        units: [
+          mkUnit('grave_knight', 6, 1, 2),
+          mkUnit('black_lancer', 6, 0, 2),
+          mkUnit('blood_archer', 6, 0, 0),
+          mkUnit('battle_cleric', 6, 2, 0),
+        ],
+      },
+      {
+        squadName: '南桥处刑团',
+        aiRole: 'guard',
+        mapX: 12,
+        mapY: 9,
+        units: [
+          mkUnit('ash_executioner', 6, 1, 2),
+          mkUnit('tower_templar', 6, 2, 2),
+          mkUnit('cult_arcanist', 6, 0, 0),
+          mkUnit('inquisitor', 6, 2, 0),
+        ],
+      },
+      {
+        squadName: '北岸狙杀营',
+        aiRole: 'flank',
+        mapX: 15,
+        mapY: 3,
+        units: [
+          mkUnit('black_lancer', 6, 1, 2),
+          mkUnit('ash_executioner', 6, 0, 2),
+          mkUnit('blood_archer', 6, 0, 0),
+          mkUnit('blood_archer', 6, 2, 0),
+        ],
+      },
+      {
+        squadName: '东堡圣城守将团',
+        aiRole: 'guard',
+        mapX: 16,
+        mapY: 6,
+        units: [
+          mkUnit('dread_juggernaut', 7, 1, 2),
+          mkUnit('grave_knight', 7, 0, 2),
+          mkUnit('cult_arcanist', 7, 0, 0),
+          mkUnit('battle_cleric', 7, 2, 0),
+          mkUnit('blood_archer', 7, 1, 0),
+        ],
+      },
+      {
+        squadName: '南岸秘术队',
+        aiRole: 'aggressive',
+        mapX: 15,
+        mapY: 11,
+        units: [
+          mkUnit('tower_templar', 6, 1, 2),
+          mkUnit('ash_executioner', 6, 0, 2),
+          mkUnit('cult_arcanist', 6, 0, 0),
+          mkUnit('inquisitor', 6, 2, 0),
+        ],
+      },
+    ],
+    rewardGold: 350,
+  },
+  {
+    id: 'tpl_ch5_elite_abyss_bridge',
+    title: '深渊双桥 · 永夜精锐战',
+    subtitle: '击溃高阶二阶深渊精锐营，扫清进军雪岭要塞的障碍',
+    act: 5,
+    chapter: 5,
+    battleTypes: ['elite'],
+    nodeTypes: ['elite'],
+    width: 20,
+    height: 14,
+    objective: 'rout',
+    layout: buildEliteBridgeFortLayout(),
+    playerSpawns: [
+      { x: 2, y: 4 }, { x: 2, y: 6 }, { x: 2, y: 8 }, { x: 2, y: 9 }, { x: 4, y: 5 }, { x: 4, y: 8 }, { x: 3, y: 7 },
+    ],
+    enemies: [
+      {
+        squadName: '北桥重甲营',
+        aiRole: 'guard',
+        mapX: 12,
+        mapY: 4,
+        units: [
+          mkUnit('tower_templar', 15, 1, 2),
+          mkUnit('dread_juggernaut', 15, 0, 2),
+          mkUnit('blood_archer', 15, 0, 0),
+          mkUnit('battle_cleric', 15, 2, 0),
+          mkUnit('cult_arcanist', 15, 1, 0),
+        ],
+      },
+      {
+        squadName: '南桥黑骑营',
+        aiRole: 'guard',
+        mapX: 12,
+        mapY: 9,
+        units: [
+          mkUnit('grave_knight', 15, 1, 2),
+          mkUnit('black_lancer', 15, 2, 2),
+          mkUnit('inquisitor', 15, 0, 0),
+          mkUnit('blood_archer', 15, 2, 0),
+          mkUnit('cult_arcanist', 15, 1, 0),
+        ],
+      },
+      {
+        squadName: '北岸游骑队',
+        aiRole: 'flank',
+        mapX: 15,
+        mapY: 3,
+        units: [
+          mkUnit('black_lancer', 15, 1, 2),
+          mkUnit('ash_executioner', 15, 0, 2),
+          mkUnit('blood_archer', 15, 0, 0),
+          mkUnit('inquisitor', 15, 2, 0),
+        ],
+      },
+      {
+        squadName: '东堡深渊卫戍团',
+        aiRole: 'guard',
+        mapX: 16,
+        mapY: 6,
+        units: [
+          mkUnit('grave_knight', 16, 1, 2),
+          mkUnit('ash_executioner', 16, 0, 2),
+          mkUnit('dread_juggernaut', 16, 2, 2),
+          mkUnit('cult_arcanist', 16, 0, 0),
+          mkUnit('battle_cleric', 16, 2, 0),
+        ],
+      },
+      {
+        squadName: '南岸强袭团',
+        aiRole: 'aggressive',
+        mapX: 15,
+        mapY: 11,
+        units: [
+          mkUnit('ash_executioner', 15, 1, 2),
+          mkUnit('grave_knight', 15, 0, 2),
+          mkUnit('blood_archer', 15, 0, 0),
+          mkUnit('cult_arcanist', 15, 2, 0),
+        ],
+      },
+      {
+        squadName: '东岸预备骑兵',
+        aiRole: 'flank',
+        mapX: 18,
+        mapY: 8,
+        units: [
+          mkUnit('black_lancer', 15, 1, 2),
+          mkUnit('dread_juggernaut', 15, 0, 2),
+          mkUnit('blood_archer', 15, 1, 0),
+          mkUnit('battle_cleric', 15, 2, 0),
+        ],
+      },
+    ],
+    rewardGold: 420,
   },
 ];

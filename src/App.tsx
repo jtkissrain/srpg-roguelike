@@ -16,18 +16,18 @@ import { CodexModal } from './components/CodexModal';
 import { UnitDetailModal } from './components/UnitDetailModal';
 import { SystemMenuModal } from './components/SystemMenuModal';
 import { DataWorkshopModal } from './components/DataWorkshopModal';
-import { PrologueModal } from './components/StoryModal';
+import { StoryDialogModal } from './components/StoryModal';
 import { soundEngine } from './audio/soundEngine';
 
 export const App: React.FC = () => {
   const screen = useGameStore((s) => s.screen);
-  const showPrologueModal = useGameStore((s) => s.showPrologueModal);
+  const activeStoryDialog = useGameStore((s) => s.activeStoryDialog);
+  const closeStoryDialog = useGameStore((s) => s.closeStoryDialog);
   const showBarracks = useGameStore((s) => s.showBarracks);
   const showCodex = useGameStore((s) => s.showCodex);
   const showSystemMenu = useGameStore((s) => s.showSystemMenu);
   const showStageEditor = useGameStore((s) => s.showStageEditor);
   const exitedGame = useGameStore((s) => s.exitedGame);
-  const setShowPrologueModal = useGameStore((s) => s.setShowPrologueModal);
   const setShowSystemMenu = useGameStore((s) => s.setShowSystemMenu);
   const setShowBarracks = useGameStore((s) => s.setShowBarracks);
   const setShowCodex = useGameStore((s) => s.setShowCodex);
@@ -78,8 +78,8 @@ export const App: React.FC = () => {
       if (exitedGame) return;
       if (inspectedUnitId) {
         setInspectedUnitId(null);
-      } else if (showPrologueModal) {
-        setShowPrologueModal(false);
+      } else if (activeStoryDialog) {
+        closeStoryDialog();
       } else if (showStageEditor) {
         setShowStageEditor(false);
       } else if (showCodex) {
@@ -97,14 +97,14 @@ export const App: React.FC = () => {
   }, [
     exitedGame,
     inspectedUnitId,
-    showPrologueModal,
+    activeStoryDialog,
     showStageEditor,
     showCodex,
     showBarracks,
     showSystemMenu,
     screen,
     setInspectedUnitId,
-    setShowPrologueModal,
+    closeStoryDialog,
     setShowStageEditor,
     setShowCodex,
     setShowBarracks,
@@ -173,7 +173,7 @@ export const App: React.FC = () => {
         </button>
       )}
 
-      {showPrologueModal && <PrologueModal />}
+      {activeStoryDialog && <StoryDialogModal />}
       {showBarracks && <BarracksModal />}
       {showCodex && <CodexModal />}
       {showStageEditor && <DataWorkshopModal />}

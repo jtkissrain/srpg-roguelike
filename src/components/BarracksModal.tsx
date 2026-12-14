@@ -3,9 +3,12 @@ import { AlertTriangle, Crown, Info, Plus, Shield, Star, Trash2, Users, X } from
 import type { GridCol, GridRow } from '../engine/types';
 import { classRegistry } from '../engine/registries';
 import {
+  canUnitBeCaptain,
   getSquadLeadershipStatus,
+  getSquadMaxMembers,
   getSquadMobilityDetails,
   getUnitLeadershipCost,
+  MAX_GLOBAL_LEADERSHIP_BONUS,
   MAX_PLAYER_SQUADS,
 } from '../engine/rosterManager';
 import { computeUnitStats } from '../engine/statCalculator';
@@ -53,6 +56,11 @@ export const BarracksModal: React.FC = () => {
     [units, assignedSet, relicIds]
   );
 
+  const reserveProtagonists = useMemo(
+    () => reserveUnits.filter((u) => canUnitBeCaptain(u)),
+    [reserveUnits]
+  );
+
   if (!activeSquad) return null;
 
   const leadStatus = getSquadLeadershipStatus(
@@ -61,6 +69,7 @@ export const BarracksModal: React.FC = () => {
     globalLeadershipBonus,
     relicIds
   );
+  const maxMembers = getSquadMaxMembers(activeSquad, units);
   const mobility = getSquadMobilityDetails(activeSquad, units, relicIds);
   const leaderUnit = units[activeSquad.leaderUnitId];
   const leaderLeadStat = leaderUnit ? computeUnitStats(leaderUnit, relicIds).leadership : 0;
@@ -89,9 +98,10 @@ export const BarracksModal: React.FC = () => {
   };
 
   const handleCreateFreeSquad = () => {
-    const chosen = newCaptainId && reserveUnits.some((u) => u.id === newCaptainId)
-      ? newCaptainId
-      : reserveUnits[0]?.id;
+    const chosen =
+      newCaptainId && reserveProtagonists.some((u) => u.id === newCaptainId)
+        ? newCaptainId
+        : reserveProtagonists[0]?.id;
     createNewSquad(chosen);
     setNewCaptainId('');
   };
@@ -117,13 +127,13 @@ export const BarracksModal: React.FC = () => {
                 )}
               </h2>
               <p className="text-xs text-[#a8997e]">
-                小队统御上限 = 队长统御属性 + 全局统御奖励 + 遗物；队长自身仅占 50% 统御消耗；新建小队免费。
+                仅★铁誓主角可任队长（1阶带 4 人 / 2阶 5 人 / 3阶 6 人）；队长自身占 50% 统御；新建小队免费。
               </p>
             </div>
           </div>
           <div className="flex items-center gap-2.5">
             <div className="text-xs px-3 py-1.5 rounded panel-stone text-[#38bdf8] font-semibold">
-              全局统御奖励：+{globalLeadershipBonus}
+              全局统御：+{globalLeadershipBonus}/{MAX_GLOBAL_LEADERSHIP_BONUS}
             </div>
             <div className="text-xs px-3 py-1.5 rounded panel-stone text-[#f5d073] font-semibold">
               军费：{gold} G
@@ -166,7 +176,9 @@ export const BarracksModal: React.FC = () => {
                 >
                   <div className="font-bold text-sm text-[#f4e8d1] flex items-center justify-between gap-1">
                     <span className="truncate">{sq.name}</span>
-                    <span className="text-xs text-[#b9ab92] shrink-0">{sq.unitIds.length} 人</span>
+                    <span className="text-xs text-[#b9ab92] shrink-0">
+                      {sq.unitIds.length}/{getSquadMaxMembers(sq, units)} 人
+                    </span>
                   </div>
                   <div className="mt-1.5 flex items-center justify-between text-[11px] text-[#c4b49a]">
                     <span>统御负载</span>
@@ -189,25 +201,24 @@ export const BarracksModal: React.FC = () => {
               );
             })}
 
-            {/* Free Squad Creation by selecting any Reserve Captain */}
+            {/* Free Squad Creation by selecting any Reserve Protagonist Captain */}
             {!inBattle && squads.length < MAX_PLAYER_SQUADS && (
               <div className="panel-stone rounded p-2.5 space-y-2 border border-[#b99b63]/35">
                 <div className="text-[11px] font-bold text-[#fde68a]">
-                  免费组建新战团（0 G）
+                  免费组建新战团（仅★主角可带队）
                 </div>
-                {reserveUnits.length > 0 ? (
+                {reserveProtagonists.length > 0 ? (
                   <>
                     <select
-                      value={newCaptainId || reserveUnits[0].id}
+                      value={newCaptainId || reserveProtagonists[0].id}
                       onChange={(e) => setNewCaptainId(e.target.value)}
                       className="w-full bg-[#171310] border border-[#8e7447]/45 rounded px-2 py-1 text-[11px] text-[#f5ead4]"
                     >
-                      {reserveUnits.map((u) => {
+                      {reserveProtagonists.map((u) => {
                         const lead = computeUnitStats(u, relicIds).leadership;
                         return (
                           <option key={u.id} value={u.id}>
-                            {u.isProtagonist ? '★' : ''}
-                            {u.name}（统御 {lead} · Lv.{u.level}）
+                            ★{u.name}（统御 {lead} · Lv.{u.level}）
                           </option>
                         );
                       })}
@@ -217,12 +228,12 @@ export const BarracksModal: React.FC = () => {
                       className="btn-gold w-full py-2 rounded text-xs font-bold flex items-center justify-center gap-1 cursor-pointer"
                     >
                       <Plus className="w-3.5 h-3.5" />
-                      <span>任命队长并免费建队</span>
+                      <span>任命主角队长并免费建队</span>
                     </button>
                   </>
                 ) : (
                   <div className="text-[10px] text-[#9b8d75] leading-relaxed">
-                    从预备营指定 1 名队长即可免费新建小队（自动继承全局统御 +{globalLeadershipBonus}）。当前无闲置预备成员。
+                    仅★铁誓主角团成员可任队长建队（普通 NPC 不可带队）。当前无闲置主角，可将现小队中的副主角移出以开新队，或继续推进迎回其余主角。
                   </div>
                 )}
               </div>
@@ -235,7 +246,12 @@ export const BarracksModal: React.FC = () => {
               <div className="flex items-start justify-between gap-3 mb-3">
                 <div>
                   <div className="flex items-center gap-2">
-                    <h3 className="text-base font-bold text-[#f6e8cc]">{activeSquad.name}</h3>
+                    <h3 className="text-base font-bold text-[#f6e8cc]">
+                      {activeSquad.name}{' '}
+                      <span className="text-xs font-normal text-[#93c5fd]">
+                        （编制 {activeSquad.unitIds.length}/{maxMembers} 人）
+                      </span>
+                    </h3>
                     {!inBattle && squads.length > 1 && (
                       <button
                         onClick={() => disbandSquad(activeSquad.id)}
@@ -399,11 +415,11 @@ export const BarracksModal: React.FC = () => {
                                 <Info className="w-3 h-3 text-[#d4af37]" />
                                 详情/转职
                               </button>
-                              {!inBattle && !isLeader && (
+                              {!inBattle && !isLeader && canUnitBeCaptain(occupant) && (
                                 <button
                                   onClick={() => setSquadLeader(activeSquad.id, occupant.id)}
                                   className="text-[10px] px-1.5 py-0.5 rounded bg-black/50 hover:bg-[#3a2f22] text-[#fbbf24] cursor-pointer"
-                                  title="设为队长（决定小队统御上限且自身占半价）"
+                                  title="设为队长（仅主角可任队长）"
                                 >
                                   任队长
                                 </button>

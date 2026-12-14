@@ -55,9 +55,9 @@ export const CampView: React.FC = () => {
             className="panel-stone hover:border-[#fbbf24] p-5 rounded-lg transition cursor-pointer group"
           >
             <Shield className="w-6 h-6 text-[#fbbf24] mb-2 group-hover:scale-110 transition" />
-            <div className="font-bold text-base text-[#f6ebd4]">全军阵法演练（全局统御 +6）</div>
+            <div className="font-bold text-base text-[#f6ebd4]">全军阵法演练（全局统御 +2）</div>
             <p className="text-xs text-[#b8a990] mt-1">
-              全局统御奖励永久 +6，对当前全部小队以及今后免费新建的所有战团均自动生效！
+              全局统御奖励永久 +2（最高累计 +10；满额后改为全军 +100 演练经验），对当前与新建战团均自动生效！
             </p>
           </button>
         </div>
@@ -180,6 +180,34 @@ export const MerchantView: React.FC = () => {
               );
             }
 
+            if (offer.kind === 'deploy_cap') {
+              return (
+                <div
+                  key={offer.id}
+                  className="panel-stone rounded-lg p-4 flex flex-col justify-between gap-3 border border-[#60a5fa]/50"
+                >
+                  <div>
+                    <div className="text-[10px] uppercase tracking-wider text-[#60a5fa] font-display font-bold">
+                      WAR COMMISSION
+                    </div>
+                    <div className="font-bold text-base text-[#f6ebd4] mt-1">
+                      扩军军令（出战名额 +{offer.deployCapAmount ?? 1}）
+                    </div>
+                    <p className="text-xs text-[#c8baa0] mt-1.5 leading-relaxed">
+                      永久提升每场战役可同时部署的战团数量 +{offer.deployCapAmount ?? 1}（上限 8 队）！
+                    </p>
+                  </div>
+                  <button
+                    disabled={!canBuy}
+                    onClick={() => buyShopOffer(offer.id)}
+                    className="btn-gold w-full py-2 rounded text-xs font-bold cursor-pointer"
+                  >
+                    {offer.purchased ? '已签署' : `签署军令 · ${offer.price} G`}
+                  </button>
+                </div>
+              );
+            }
+
             return (
               <div
                 key={offer.id}
@@ -193,7 +221,7 @@ export const MerchantView: React.FC = () => {
                     全局统御扩编敕令 (+{offer.leadershipAmount})
                   </div>
                   <p className="text-xs text-[#c8baa0] mt-1.5 leading-relaxed">
-                    全局统御奖励永久 +{offer.leadershipAmount}，当前与未来新建的所有小队均可自动享有！
+                    全局统御奖励永久 +{offer.leadershipAmount}（累计上限 +10），当前与未来新建的所有小队均可自动享有！
                   </p>
                 </div>
                 <button
@@ -514,8 +542,8 @@ export const EndScreenView: React.FC<{ victory: boolean }> = ({ victory }) => {
         </h2>
         <p className="text-sm text-[#c4b49a] mt-3 mb-7 leading-relaxed">
           {victory
-            ? '你率领铁誓军团踏破六幕血月防线，斩落终末双王，以钢铁阵型与精妙连携谱写了不朽史诗！'
-            : '所有远征小队皆已覆没于荒原。整理战法、重组 3×3 战阵，再次吹响铁誓号角吧。'}
+            ? '铁誓八杰全员平安凯旋！东境六大要塞尽数光复，商道重开、黎明再临，你们的传奇将在帝国史册中永放光芒！'
+            : '战团暂时受挫撤回营地。调整 3×3 战阵搭配与出战兵种，再次吹响铁誓号角吧！'}
         </p>
         <div className="flex gap-3 justify-center">
           <button

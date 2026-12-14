@@ -55,6 +55,28 @@ export function createEmptyPermanentMods(): PermanentModsData {
   };
 }
 
+function migrateCustomStage(stage: CustomStageDef): CustomStageDef {
+  const chapter = stage.chapter ?? stage.act;
+  let battleTypes = stage.battleTypes;
+  if (!battleTypes || battleTypes.length === 0) {
+    if (stage.nodeTypes && stage.nodeTypes.length > 0) {
+      const mapped = new Set<'skirmish' | 'elite' | 'story'>();
+      for (const nt of stage.nodeTypes) {
+        if (nt === 'boss') mapped.add('story');
+        else if (nt === 'elite') mapped.add('elite');
+        else if (nt === 'skirmish') mapped.add('skirmish');
+      }
+      if (mapped.size > 0) battleTypes = Array.from(mapped);
+    }
+  }
+  return {
+    ...stage,
+    chapter,
+    act: chapter,
+    battleTypes,
+  };
+}
+
 export function loadPermanentMods(): PermanentModsData {
   if (typeof window === 'undefined') return createEmptyPermanentMods();
   try {
@@ -63,7 +85,9 @@ export function loadPermanentMods(): PermanentModsData {
     const parsed = JSON.parse(raw) as Partial<PermanentModsData>;
     return {
       version: 1,
-      customStages: Array.isArray(parsed.customStages) ? parsed.customStages : [],
+      customStages: Array.isArray(parsed.customStages)
+        ? parsed.customStages.map(migrateCustomStage)
+        : [],
       customClasses: Array.isArray(parsed.customClasses) ? parsed.customClasses : [],
       customSkills: Array.isArray(parsed.customSkills) ? parsed.customSkills : [],
       customRelics: Array.isArray(parsed.customRelics) ? parsed.customRelics : [],

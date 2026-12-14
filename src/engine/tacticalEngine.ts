@@ -1,6 +1,6 @@
 // ============================================================================
-// Pure TypeScript Tactical SRPG Map Engine
-// Pathfinding, movement range, attack range, terrain effects, Enemy AI
+// Pure TypeScript Tactical SRPG Big-Map Engine
+// Pathfinding, path reconstruction, capturable villages/strongholds, role-based AI
 // ============================================================================
 
 import type { Squad, TacticalMapState, UnitInstance } from './types';
@@ -10,6 +10,13 @@ import { getSquadAttackRange, getSquadHpSummary, getSquadMoveRange } from './ros
 export interface GridCoord {
   x: number;
   y: number;
+}
+
+export interface ReachableNode {
+  x: number;
+  y: number;
+  cost: number;
+  parent: string | null;
 }
 
 export function manhattan(x1: number, y1: number, x2: number, y2: number): number {
@@ -26,9 +33,9 @@ export function getReachableTiles(
   allSquads: Squad[],
   unitsById: Record<string, UnitInstance>,
   relicIds: readonly string[] = []
-): Map<string, { x: number; y: number; cost: number; parent: string | null }> {
+): Map<string, ReachableNode> {
   const moveRange = getSquadMoveRange(mover, unitsById, relicIds);
-  const visited = new Map<string, { x: number; y: number; cost: number; parent: string | null }>();
+  const visited = new Map<string, ReachableNode>();
 
   const enemyPos = new Set<string>();
   const allyPos = new Set<string>();
@@ -94,6 +101,35 @@ export function getReachableTiles(
   return visited;
 }
 
+/** Reconstructs step-by-step path from mover's current tile to target tile for SRPG path arrows & marching animation */
+export function reconstructPath(
+  reachable: Map<string, ReachableNode>,
+  targetX: number,
+  targetY: number
+): GridCoord[] {
+  const path: GridCoord[] = [];
+  let currKey: string | null = coordKey(targetX, targetY);
+  let guard = 0;
+  while (currKey && guard < 64) {
+    const node = reachable.get(currKey);
+    if (!node) break;
+    path.push({ x: node.x, y: node.y });
+    currKey = node.parent;
+    guard++;
+  }
+  path.reverse();
+  return path;
+}
+
+export function canSquadCaptureTile(map: TacticalMapState, squad: Squad): boolean {
+  if (squad.faction !== 'player') return false;
+  const tile = map.tiles[squad.mapY]?.[squad.mapX];
+  if (!tile) return false;
+  const terrain = terrainRegistry.get(tile.terrain);
+  if (!terrain.capturable) return false;
+  return tile.owner !== 'player';
+}
+
 export function getAttackableEnemyIds(
   attacker: Squad,
   fromX: number,
@@ -123,13 +159,15 @@ export interface EnemyAiAction {
   enemySquadId: string;
   moveToX: number;
   moveToY: number;
+  path: GridCoord[];
   attackTargetSquadId: string | null;
 }
 
 /**
- * Decides the next tactical action for a single enemy squad:
- * 1. If a player squad can be attacked from any reachable tile, pick the best tile (preferring high DEF terrain & lowest HP player target).
- * 2. Otherwise move as close as possible toward the nearest player squad.
+ * Role-Based Tactical Enemy AI:
+ * - 'boss' / 'guard': Hold strategic stronghold/fort near homeX/homeY; strike decisively when player enters range!
+ * - 'flank': Hunt injured/low-HP player squads while favoring forest/hill cover.
+ * - 'aggressive': Advance steadily toward player forces using high-DEF terrain and focus-firing weakened squads.
  */
 export function computeEnemyAiAction(
   map: TacticalMapState,
@@ -138,35 +176,48 @@ export function computeEnemyAiAction(
   allUnitsById: Record<string, UnitInstance>
 ): EnemyAiAction {
   const alivePlayers = playerSquads.filter(
-    (ps) => getSquadHpSummary(ps, allUnitsById).aliveCount > 0
+    (ps) =>
+      map.playerSquadsDeployed.includes(ps.id) &&
+      getSquadHpSummary(ps, allUnitsById).aliveCount > 0
   );
   if (alivePlayers.length === 0) {
     return {
       enemySquadId: enemySquad.id,
       moveToX: enemySquad.mapX,
       moveToY: enemySquad.mapY,
+      path: [{ x: enemySquad.mapX, y: enemySquad.mapY }],
       attackTargetSquadId: null,
     };
   }
 
-  const allSquads = [...playerSquads, ...map.enemySquads];
+  const allSquads = [...alivePlayers, ...map.enemySquads];
   const reachable = getReachableTiles(map, enemySquad, allSquads, allUnitsById);
+  const role = enemySquad.aiRole ?? (enemySquad.id === map.bossSquadId ? 'boss' : 'aggressive');
+  const homeX = enemySquad.homeX ?? enemySquad.mapX;
+  const homeY = enemySquad.homeY ?? enemySquad.mapY;
 
   let bestAttackScore = -Infinity;
   let bestAction: EnemyAiAction | null = null;
 
   for (const tile of reachable.values()) {
+    // Boss & Guard units won't abandon their stronghold/fort unless staying within 2 tiles of post
+    if ((role === 'boss' || role === 'guard') && manhattan(tile.x, tile.y, homeX, homeY) > (role === 'boss' ? 1 : 2)) {
+      continue;
+    }
+
     const terrain = terrainRegistry.get(map.tiles[tile.y][tile.x].terrain);
     const range = getSquadAttackRange(enemySquad, allUnitsById, [], terrain.type);
     for (const target of alivePlayers) {
       const dist = manhattan(tile.x, tile.y, target.mapX, target.mapY);
       if (dist >= range.min && dist <= range.max) {
         const targetHp = getSquadHpSummary(target, allUnitsById);
-        // Prefer weaker targets, better terrain defense, and max attack range for ranged squads
+        // Focus-fire weakened squads strongly!
+        const lowHpWeight = role === 'flank' ? 2.4 : 1.75;
         const score =
-          (100 - targetHp.pct) * 1.5 +
+          (100 - targetHp.pct) * lowHpWeight +
           terrain.defBonus * 2.5 +
-          (range.max > 1 && dist === range.max ? 15 : 0);
+          (terrain.type === 'fort' || terrain.type === 'stronghold' ? 14 : 0) +
+          (range.max > 1 && dist === range.max ? 18 : 0);
 
         if (score > bestAttackScore) {
           bestAttackScore = score;
@@ -174,6 +225,7 @@ export function computeEnemyAiAction(
             enemySquadId: enemySquad.id,
             moveToX: tile.x,
             moveToY: tile.y,
+            path: reconstructPath(reachable, tile.x, tile.y),
             attackTargetSquadId: target.id,
           };
         }
@@ -183,7 +235,7 @@ export function computeEnemyAiAction(
 
   if (bestAction) return bestAction;
 
-  // No attack possible this turn -> advance toward closest player squad
+  // Boss & Guard hold position if nobody is in range (Guard wakes up if enemy comes within 5 tiles!)
   let closestPlayer = alivePlayers[0];
   let closestDist = Infinity;
   for (const ps of alivePlayers) {
@@ -194,14 +246,52 @@ export function computeEnemyAiAction(
     }
   }
 
+  if (role === 'boss') {
+    return {
+      enemySquadId: enemySquad.id,
+      moveToX: enemySquad.mapX,
+      moveToY: enemySquad.mapY,
+      path: [{ x: enemySquad.mapX, y: enemySquad.mapY }],
+      attackTargetSquadId: null,
+    };
+  }
+  if (role === 'guard' && closestDist > 5) {
+    return {
+      enemySquadId: enemySquad.id,
+      moveToX: enemySquad.mapX,
+      moveToY: enemySquad.mapY,
+      path: [{ x: enemySquad.mapX, y: enemySquad.mapY }],
+      attackTargetSquadId: null,
+    };
+  }
+
+  // Flank role hunts the most injured player squad within reasonable reach; aggressive hunts closest
+  let targetPlayer = closestPlayer;
+  if (role === 'flank') {
+    let bestPreyScore = -Infinity;
+    for (const ps of alivePlayers) {
+      const d = manhattan(enemySquad.mapX, enemySquad.mapY, ps.mapX, ps.mapY);
+      const hp = getSquadHpSummary(ps, allUnitsById).pct;
+      const preyScore = (100 - hp) * 1.4 - d * 3.5;
+      if (preyScore > bestPreyScore) {
+        bestPreyScore = preyScore;
+        targetPlayer = ps;
+      }
+    }
+  }
+
   let bestMoveX = enemySquad.mapX;
   let bestMoveY = enemySquad.mapY;
   let bestMoveScore = -Infinity;
 
   for (const tile of reachable.values()) {
-    const d = manhattan(tile.x, tile.y, closestPlayer.mapX, closestPlayer.mapY);
+    if (role === 'guard' && manhattan(tile.x, tile.y, homeX, homeY) > 3) continue;
+    const d = manhattan(tile.x, tile.y, targetPlayer.mapX, targetPlayer.mapY);
     const terrain = terrainRegistry.get(map.tiles[tile.y][tile.x].terrain);
-    const score = -d * 10 + terrain.defBonus * 1.2;
+    const score =
+      -d * 10 +
+      terrain.defBonus * 1.5 +
+      (terrain.type === 'fort' || terrain.type === 'village' ? 6 : 0);
     if (score > bestMoveScore) {
       bestMoveScore = score;
       bestMoveX = tile.x;
@@ -213,6 +303,7 @@ export function computeEnemyAiAction(
     enemySquadId: enemySquad.id,
     moveToX: bestMoveX,
     moveToY: bestMoveY,
+    path: reconstructPath(reachable, bestMoveX, bestMoveY),
     attackTargetSquadId: null,
   };
 }
@@ -222,21 +313,54 @@ export function checkTacticalVictory(
   playerSquads: Squad[],
   allUnitsById: Record<string, UnitInstance>
 ): 'victory' | 'defeat' | 'ongoing' {
-  const anyPlayerAlive = playerSquads.some(
+  const deployedPlayers = playerSquads.filter((s) =>
+    map.playerSquadsDeployed.includes(s.id)
+  );
+  const anyPlayerAlive = deployedPlayers.some(
     (s) => getSquadHpSummary(s, allUnitsById).aliveCount > 0
   );
   if (!anyPlayerAlive) return 'defeat';
 
+  // Victory by surviving target turns (victory-only condition; zero defeat turn limit!)
+  if (
+    map.objective === 'survive_turns' &&
+    map.surviveTurnsTarget &&
+    map.turn > map.surviveTurnsTarget
+  ) {
+    return 'victory';
+  }
+
+  // Victory by capturing enemy stronghold
+  if (map.objective === 'capture_stronghold') {
+    let hasStronghold = false;
+    let allCaptured = true;
+    for (const row of map.tiles) {
+      for (const tile of row) {
+        if (tile.terrain === 'stronghold' || tile.isObjective) {
+          hasStronghold = true;
+          if (tile.owner !== 'player') allCaptured = false;
+        }
+      }
+    }
+    if (hasStronghold && allCaptured) return 'victory';
+  }
+
+  // Victory by defeating Boss
   if (map.objective === 'defeat_boss' && map.bossSquadId) {
     const boss = map.enemySquads.find((e) => e.id === map.bossSquadId);
     if (!boss || getSquadHpSummary(boss, allUnitsById).aliveCount === 0) {
       return 'victory';
     }
-    return 'ongoing';
   }
 
+  // Always allow victory if all enemy squads AND remaining reinforcements are wiped out!
   const anyEnemyAlive = map.enemySquads.some(
     (e) => getSquadHpSummary(e, allUnitsById).aliveCount > 0
   );
-  return anyEnemyAlive ? 'ongoing' : 'victory';
+  const pendingReinf = map.reinforcements.some((w) => !w.triggered);
+  if (!anyEnemyAlive && !pendingReinf) {
+    return 'victory';
+  }
+
+  return 'ongoing';
 }

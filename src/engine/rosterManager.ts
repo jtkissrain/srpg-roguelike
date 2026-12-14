@@ -21,6 +21,31 @@ import {
 } from './statCalculator';
 
 export const MAX_PLAYER_SQUADS = 12;
+export const MAX_GLOBAL_LEADERSHIP_BONUS = 10;
+
+/** 按队长阶位严格限制单支小队最大人数：1阶 4人 / 2阶 5人 / 3阶 6人 */
+export const TIER_MAX_SQUAD_MEMBERS: Record<1 | 2 | 3, number> = {
+  1: 4,
+  2: 5,
+  3: 6,
+};
+
+/** 仅主角团成员可担任小队队长（普通 NPC 不可带队） */
+export function canUnitBeCaptain(unit: UnitInstance | undefined): boolean {
+  return Boolean(unit?.isProtagonist);
+}
+
+export function getSquadMaxMembers(
+  squad: Squad,
+  unitsById: Record<string, UnitInstance>
+): number {
+  if (squad.faction === 'enemy') return 6;
+  const leader =
+    unitsById[squad.leaderUnitId] ??
+    (squad.unitIds.length > 0 ? unitsById[squad.unitIds[0]] : undefined);
+  const tier = leader ? classRegistry.get(leader.classId)?.tier ?? 1 : 1;
+  return TIER_MAX_SQUAD_MEMBERS[tier];
+}
 
 export interface CharacterPreset {
   name: string;
@@ -183,11 +208,12 @@ export function getEffectiveMaxLeadership(
     unitsById[squad.leaderUnitId] ??
     (squad.unitIds.length > 0 ? unitsById[squad.unitIds[0]] : undefined);
   const leaderLeadership = leader ? computeUnitStats(leader, relicIds).leadership : 14;
+  const clampedGlobal = Math.min(MAX_GLOBAL_LEADERSHIP_BONUS, Math.max(0, globalLeadershipBonus));
   let relicBonus = 0;
   for (const rId of relicIds) {
     relicBonus += relicRegistry.get(rId)?.modifiers.leadershipBonus ?? 0;
   }
-  return Math.max(8, leaderLeadership + globalLeadershipBonus + relicBonus);
+  return Math.max(8, leaderLeadership + clampedGlobal + relicBonus);
 }
 
 export interface SquadLeadershipStatus {
@@ -474,6 +500,8 @@ export function promoteUnit(
 
   // Preserve ALL earned growth & bonus stats from previous tier(s) cleanly!
   // New Lv.1 stat = targetCls.baseStats[k] + nextBonus[k], guaranteed >= preStats[k] + promotion boost.
+  // Leadership does not infinitely stack across tiers; instead keep protagonist's initial
+  // leadership advantage cleanly onto the new tier's leadership baseline (18->30->42)!
   const carryoverKeys: Array<keyof BaseStats> = [
     'maxHp',
     'atk',
@@ -481,7 +509,6 @@ export function promoteUnit(
     'def',
     'res',
     'spd',
-    'leadership',
     'crit',
     'acc',
     'eva',
@@ -492,6 +519,11 @@ export function promoteUnit(
     const minToKeepCurrent = Math.max(0, preStats[k] - targetCls.baseStats[k]);
     nextBonus[k] = Math.max(earnedAboveOldBase, minToKeepCurrent);
   }
+  // Ensure leadership never drops on promotion while staying tightly bounded around tier curve
+  const oldLead = preStats.leadership;
+  const newBaseLead = targetCls.baseStats.leadership ?? 30;
+  const protagonistInitialBonus = unit.bonusStats?.leadership ?? 0;
+  nextBonus.leadership = Math.max(protagonistInitialBonus, oldLead - newBaseLead);
 
   const promoted: UnitInstance = {
     ...unit,
@@ -522,9 +554,15 @@ export function canPlaceUnitInSquad(
 ): { ok: boolean; reason?: string; willOvercap?: boolean; overcapAmount?: number; penaltyPct?: number } {
   const alreadyInSquad = squad.unitIds.includes(unit.id);
 
+  const maxMembers = getSquadMaxMembers(squad, unitsById);
   if (!alreadyInSquad) {
-    if (squad.unitIds.length >= 9) {
-      return { ok: false, reason: '小队已满（最多 9 名成员）' };
+    if (squad.unitIds.length >= maxMembers) {
+      const leader = unitsById[squad.leaderUnitId];
+      const tier = leader ? classRegistry.get(leader.classId)?.tier ?? 1 : 1;
+      return {
+        ok: false,
+        reason: `${tier}阶队长最多率领 ${maxMembers} 名成员（升阶可扩编至 ${Math.min(6, maxMembers + 1)} 人）`,
+      };
     }
   }
 

@@ -103,10 +103,10 @@ export function findMatchingCustomStage(
   }
   const all = customStageRegistry.getAll();
 
-  // 1. Prioritize exact act + layer (+ optional nodeType) match
   if (typeof layer === 'number') {
     const exactLayerMatch = all.find((stage) => {
-      const actMatch = stage.act === undefined || stage.act === act;
+      const ch = stage.chapter ?? stage.act;
+      const actMatch = ch === undefined || ch === act;
       const layerMatch = Array.isArray(stage.layers) && stage.layers.includes(layer);
       const typeMatch = !stage.nodeTypes || stage.nodeTypes.length === 0 || stage.nodeTypes.includes(nodeType);
       return actMatch && layerMatch && typeMatch;
@@ -114,11 +114,42 @@ export function findMatchingCustomStage(
     if (exactLayerMatch) return exactLayerMatch;
   }
 
-  // 2. Fallback: stage matching act + nodeType without layer restriction
   return all.find((stage) => {
-    const actMatch = stage.act === undefined || stage.act === act;
+    const ch = stage.chapter ?? stage.act;
+    const actMatch = ch === undefined || ch === act;
     const noLayerRestriction = !stage.layers || stage.layers.length === 0;
     const typeMatch = !stage.nodeTypes || stage.nodeTypes.length === 0 || stage.nodeTypes.includes(nodeType);
     return actMatch && noLayerRestriction && typeMatch;
+  });
+}
+
+/**
+ * Matches curated or workshop stages for Fixed Story Chapter mode:
+ * - For 'story': always finds the exact chapter's Story Battle stage.
+ * - For 'skirmish' / 'elite': returns all matching templates so the generator can
+ *   mix curated templates with procedural map archetypes!
+ */
+export function findStagesForChapterBattle(
+  chapter: number,
+  battleType: 'skirmish' | 'elite' | 'story',
+  preferredId?: string
+): CustomStageDef[] {
+  if (preferredId) {
+    const exact = customStageRegistry.get(preferredId);
+    if (exact) return [exact];
+  }
+  const legacyNodeType: CampaignNodeType = battleType === 'story' ? 'boss' : battleType;
+  const all = customStageRegistry.getAll();
+  return all.filter((stage) => {
+    const ch = stage.chapter ?? stage.act;
+    const chapterMatch = ch === undefined || ch === chapter;
+    if (!chapterMatch) return false;
+    if (stage.battleTypes && stage.battleTypes.length > 0) {
+      return stage.battleTypes.includes(battleType);
+    }
+    if (stage.nodeTypes && stage.nodeTypes.length > 0) {
+      return stage.nodeTypes.includes(legacyNodeType);
+    }
+    return battleType === 'skirmish';
   });
 }

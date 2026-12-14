@@ -129,6 +129,10 @@ export const TILE_ASSETS: Record<TerrainType, string> = {
   bridge: '/assets/tiles/tile_bridge.png',
   water: '/assets/tiles/tile_water.png',
   mountain: '/assets/tiles/tile_mountain.png',
+  village: '/assets/tiles/tile_village.png',
+  stronghold: '/assets/tiles/tile_stronghold.png',
+  swamp: '/assets/tiles/tile_swamp.png',
+  snow: '/assets/tiles/tile_snow.png',
 };
 
 /** Audio asset manifest (BGM & SFX in public/assets/audio/) */

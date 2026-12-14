@@ -1,12 +1,27 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useImperativeHandle, useRef } from 'react';
 import { Application } from 'pixi.js';
 import { TacticalMapScene, TacticalMapRenderProps } from './TacticalMapScene';
 
-export const TacticalMapCanvas: React.FC<TacticalMapRenderProps> = (props) => {
+export interface TacticalMapCanvasHandle {
+  panToTile: (x: number, y: number) => void;
+  zoomBy: (delta: number) => void;
+  resetCamera: () => void;
+}
+
+export const TacticalMapCanvas = React.forwardRef<
+  TacticalMapCanvasHandle,
+  TacticalMapRenderProps
+>((props, ref) => {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const sceneRef = useRef<TacticalMapScene | null>(null);
   const latestPropsRef = useRef<TacticalMapRenderProps>(props);
   latestPropsRef.current = props;
+
+  useImperativeHandle(ref, () => ({
+    panToTile: (x: number, y: number) => sceneRef.current?.panToTile(x, y, false),
+    zoomBy: (delta: number) => sceneRef.current?.zoomBy(delta),
+    resetCamera: () => sceneRef.current?.resetCamera(),
+  }));
 
   useEffect(() => {
     const host = hostRef.current;
@@ -67,5 +82,7 @@ export const TacticalMapCanvas: React.FC<TacticalMapRenderProps> = (props) => {
     sceneRef.current?.update(props);
   }, [props]);
 
-  return <div ref={hostRef} className="h-full w-full relative overflow-hidden" />;
-};
+  return <div ref={hostRef} className="h-full w-full relative overflow-hidden cursor-grab active:cursor-grabbing" />;
+});
+
+TacticalMapCanvas.displayName = 'TacticalMapCanvas';
