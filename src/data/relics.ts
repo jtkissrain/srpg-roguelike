@@ -109,12 +109,11 @@ export const ALL_RELICS: RelicDef[] = [
     id: 'iron_oath_banner',
     name: '铁誓军旗',
     englishName: 'Banner of the Iron Oath',
-    description: '所有我方小队最大统御值 +12，全军物理防御 +4。',
+    description: '全军物理防御 +6，魔法抗性 +4，生命上限 +14。',
     rarity: 'rare',
     icon: 'banner',
     modifiers: {
-      leadershipBonus: 12,
-      statBonus: { def: 4 },
+      statBonus: { def: 6, res: 4, maxHp: 14 },
     },
   },
   {
@@ -205,12 +204,11 @@ export const ALL_RELICS: RelicDef[] = [
     id: 'tactician_signet',
     name: '统帅精铁印戒',
     englishName: 'Tactician Signet',
-    description: '全军初始被动点数（PP）+1，所有小队最大统御值 +8。',
+    description: '全军初始被动点数（PP）+1，行动速度 +3，精准度 +5%。',
     rarity: 'rare',
     icon: 'shield',
     modifiers: {
-      leadershipBonus: 8,
-      statBonus: { pp: 1 },
+      statBonus: { pp: 1, spd: 3, acc: 5 },
     },
   },
 
@@ -230,12 +228,11 @@ export const ALL_RELICS: RelicDef[] = [
     id: 'sovereign_iron_crown',
     name: '铁誓古王冠',
     englishName: 'Crown of the Iron Sovereign',
-    description: '【传说】全小队最大统御值 +22，全军生命 +25、物攻 +6、魔强 +6、双防 +6。',
+    description: '【传说】全军生命 +35、物攻 +8、魔强 +8、双防 +8、速度 +3。',
     rarity: 'legendary',
     icon: 'crown',
     modifiers: {
-      leadershipBonus: 22,
-      statBonus: { maxHp: 25, atk: 6, mag: 6, def: 6, res: 6 },
+      statBonus: { maxHp: 35, atk: 8, mag: 8, def: 8, res: 8, spd: 3 },
     },
   },
   {

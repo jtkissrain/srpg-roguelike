@@ -1,8 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertTriangle,
   BookOpen,
-  Check,
   Clock,
   Crosshair,
   Flag,
@@ -27,7 +25,6 @@ import { forecastSquadBattle } from '../engine/combatSimulator';
 import { ELITE_AFFIX_METADATA } from '../engine/campaignGenerator';
 import {
   getSquadHpSummary,
-  getSquadLeadershipStatus,
   getSquadMobilityDetails,
 } from '../engine/rosterManager';
 import { classRegistry, terrainRegistry } from '../engine/registries';
@@ -61,14 +58,12 @@ export const TacticalView: React.FC = () => {
   const squads = useGameStore((s) => s.squads);
   const units = useGameStore((s) => s.units);
   const relicIds = useGameStore((s) => s.relicIds);
-  const globalLeadershipBonus = useGameStore((s) => s.globalLeadershipBonus ?? 0);
   const runSeed = useGameStore((s) => s.runSeed);
   const selectedSquadId = useGameStore((s) => s.selectedSquadId);
   const activeBattleResult = useGameStore((s) => s.activeBattleResult);
   const phaseBanner = useGameStore((s) => s.phaseBanner);
   const cameraFocusTarget = useGameStore((s) => s.cameraFocusTarget);
 
-  const toggleDeploySquad = useGameStore((s) => s.toggleDeploySquad);
   const placeDeployingSquad = useGameStore((s) => s.placeDeployingSquad);
   const confirmDeploymentStartBattle = useGameStore((s) => s.confirmDeploymentStartBattle);
   const selectSquad = useGameStore((s) => s.selectSquad);
@@ -196,7 +191,6 @@ export const TacticalView: React.FC = () => {
       defenderSquad: hoveredEnemySquad,
       unitsById: allUnitsById,
       playerRelicIds: relicIds,
-      globalLeadershipBonus,
       enemyAffixes: tacticalMap.affixes,
       attackerTerrain: terrainRegistry.get(
         tacticalMap.tiles[selectedSquad.mapY][selectedSquad.mapX].terrain
@@ -213,7 +207,6 @@ export const TacticalView: React.FC = () => {
     runSeed,
     allUnitsById,
     relicIds,
-    globalLeadershipBonus,
   ]);
 
   if (!tacticalMap) return null;
@@ -481,39 +474,29 @@ export const TacticalView: React.FC = () => {
                   PRE-BATTLE DEPLOYMENT
                 </div>
                 <div className="text-sm font-bold text-[#f6ebd4]">
-                  选择出战战团 ({tacticalMap.playerSquadsDeployed.length}/{tacticalMap.deploymentCap})
+                  战前阵位部署（全军 {deployedPlayerSquads.length} 队出战）
                 </div>
               </div>
             </div>
             <p className="text-[11px] text-[#cbbda4] leading-snug">
-              勾选出战战团后，点击地图上的<span className="text-[#93c5fd] font-semibold">蓝色部署格</span>可自由换位；就绪后点「全军出击！」。
+              已自动全军出战！选中任意战团后点击地图<span className="text-[#93c5fd] font-semibold">蓝色部署格</span>可自由调换站位；就绪后点「全军出击！」。
             </p>
             <div className="overflow-y-auto space-y-1.5 pr-0.5">
-              {squads.map((sq) => {
-                const isDep = tacticalMap.playerSquadsDeployed.includes(sq.id);
+              {deployedPlayerSquads.map((sq) => {
                 const isSel = selectedSquadId === sq.id;
                 const leader = allUnitsById[sq.leaderUnitId];
-                const leadSt = getSquadLeadershipStatus(
-                  sq,
-                  allUnitsById,
-                  globalLeadershipBonus,
-                  relicIds
-                );
+                const mob = getSquadMobilityDetails(sq, allUnitsById, relicIds);
                 return (
                   <div
                     key={sq.id}
                     onClick={() => {
-                      if (isDep) {
-                        selectSquad(sq.id);
-                        mapCanvasRef.current?.panToTile(sq.mapX, sq.mapY);
-                      }
+                      selectSquad(sq.id);
+                      mapCanvasRef.current?.panToTile(sq.mapX, sq.mapY);
                     }}
                     className={`p-2 rounded border flex items-center justify-between gap-2 transition cursor-pointer ${
                       isSel
                         ? 'bg-[#3b2e1e] border-[#fbbf24]'
-                        : isDep
-                        ? 'bg-[#15283d] border-[#60a5fa]/60'
-                        : 'bg-black/45 border-white/10 opacity-75'
+                        : 'bg-[#15283d] border-[#60a5fa]/60 hover:border-[#fbbf24]/70'
                     }`}
                   >
                     <div className="flex items-center gap-2 min-w-0">
@@ -529,27 +512,13 @@ export const TacticalView: React.FC = () => {
                           {sq.name} ({sq.unitIds.length}人)
                         </div>
                         <div className="text-[10px] text-[#a8997e]">
-                          统御 {leadSt.used}/{leadSt.max}
-                          {leadSt.overcap > 0 && (
-                            <span className="text-[#f87171] ml-1">超载-{leadSt.penaltyPct}%</span>
-                          )}
+                          移动 {mob.moveRange}格 · 射程 {mob.attackRange.min}-{mob.attackRange.max}格
                         </div>
                       </div>
                     </div>
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        toggleDeploySquad(sq.id);
-                      }}
-                      className={`px-2 py-1 rounded text-[10px] font-bold shrink-0 cursor-pointer flex items-center gap-0.5 ${
-                        isDep
-                          ? 'bg-[#1d4ed8] text-white'
-                          : 'bg-black/60 border border-white/20 text-[#cbbda4] hover:border-[#fbbf24]'
-                      }`}
-                    >
-                      {isDep && <Check className="w-3 h-3" />}
-                      <span>{isDep ? '已出战' : '派谴'}</span>
-                    </button>
+                    <span className="px-2 py-0.5 rounded text-[10px] font-bold shrink-0 bg-[#1d4ed8]/80 text-white">
+                      ({sq.mapX + 1},{sq.mapY + 1})
+                    </span>
                   </div>
                 );
               })}
@@ -692,25 +661,8 @@ export const TacticalView: React.FC = () => {
                 relicIds,
                 tileTerrain
               );
-              const leadSt =
-                inspectedSquad.faction === 'player'
-                  ? getSquadLeadershipStatus(
-                      inspectedSquad,
-                      allUnitsById,
-                      globalLeadershipBonus,
-                      relicIds
-                    )
-                  : null;
               return (
-                <div className="mb-2 space-y-1">
-                  {leadSt && leadSt.overcap > 0 && (
-                    <div className="px-2 py-0.5 rounded bg-[#4a1414] border border-[#ef4444] text-[10px] text-[#fecaca] font-semibold flex items-center gap-1">
-                      <AlertTriangle className="w-3 h-3 text-[#f87171] shrink-0" />
-                      <span>
-                        统御超载 {leadSt.used}/{leadSt.max}（战斗属性 -{leadSt.penaltyPct}%）
-                      </span>
-                    </div>
-                  )}
+                <div className="mb-2">
                   <div className="text-[10px] text-[#cbbda4] flex items-center justify-between bg-black/35 px-2 py-1 rounded">
                     <span>
                       移动 <strong className="text-[#93c5fd]">{mob.moveRange}格</strong> · 射程{' '}
@@ -718,11 +670,9 @@ export const TacticalView: React.FC = () => {
                         {mob.attackRange.min}-{mob.attackRange.max}格
                       </strong>
                     </span>
-                    {leadSt && (
-                      <span>
-                        统御 <strong className="text-[#fbbf24]">{leadSt.used}/{leadSt.max}</strong>
-                      </span>
-                    )}
+                    <span className="text-[#a8997e]">
+                      编制 {inspectedSquad.unitIds.length} 人
+                    </span>
                   </div>
                 </div>
               );

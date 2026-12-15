@@ -135,17 +135,40 @@ export const TILE_ASSETS: Record<TerrainType, string> = {
   snow: '/assets/tiles/tile_snow.png',
 };
 
-/** Audio asset manifest (BGM & SFX in public/assets/audio/) */
+/** Audio asset manifest (BGM & SFX in public/assets/audio/ — prefers .mp3, falls back to .ogg, then Web Audio synth) */
 export const AUDIO_ASSETS = {
-  bgmTitle: '/assets/audio/bgm_title.ogg',
-  bgmCampaign: '/assets/audio/bgm_campaign.ogg',
-  bgmTactical: '/assets/audio/bgm_tactical.ogg',
-  bgmBattle: '/assets/audio/bgm_battle.ogg',
-  bgmBoss: '/assets/audio/bgm_boss.ogg',
-  sfxSlash: '/assets/audio/sfx_slash.ogg',
-  sfxHeavyImpact: '/assets/audio/sfx_heavy_impact.ogg',
-  sfxArrow: '/assets/audio/sfx_arrow.ogg',
-  sfxSpell: '/assets/audio/sfx_spell.ogg',
-  sfxGuard: '/assets/audio/sfx_guard.ogg',
-  sfxHeal: '/assets/audio/sfx_heal.ogg',
+  bgmTitle: '/assets/audio/bgm_title.mp3',
+  bgmCampaign: '/assets/audio/bgm_campaign.mp3',
+  bgmTactical: '/assets/audio/bgm_tactical.mp3',
+  bgmBattle: '/assets/audio/bgm_battle.mp3',
+  bgmBoss: '/assets/audio/bgm_boss.mp3',
+  sfxSlash: '/assets/audio/sfx_slash.mp3',
+  sfxHeavyImpact: '/assets/audio/sfx_heavy_impact.mp3',
+  sfxArrow: '/assets/audio/sfx_arrow.mp3',
+  sfxSpell: '/assets/audio/sfx_spell.mp3',
+  sfxGuard: '/assets/audio/sfx_guard.mp3',
+  sfxHeal: '/assets/audio/sfx_heal.mp3',
 } as const;
+
+export interface AudioSlotSpec {
+  slotId: string;
+  kind: 'bgm' | 'sfx';
+  engineKey: string;
+  label: string;
+  description: string;
+  baseFilename: string; // e.g. 'bgm_title' -> bgm_title.mp3 / bgm_title.ogg
+}
+
+export const AUDIO_SLOT_SPECS: AudioSlotSpec[] = [
+  { slotId: 'bgm_title', kind: 'bgm', engineKey: 'title', label: '主标题界面 BGM', description: '游戏主菜单与开篇界面背景音乐', baseFilename: 'bgm_title' },
+  { slotId: 'bgm_campaign', kind: 'bgm', engineKey: 'campaign', label: '章节路线图 / 整备 BGM', description: '章节进度图、营地、商会与神殿界面音乐', baseFilename: 'bgm_campaign' },
+  { slotId: 'bgm_tactical', kind: 'bgm', engineKey: 'tactical', label: '战棋大地图 BGM', description: '大地图战前部署与行军指挥阶段音乐', baseFilename: 'bgm_tactical' },
+  { slotId: 'bgm_battle', kind: 'bgm', engineKey: 'battle', label: '3×3 横版接战 BGM', description: '小队横版战斗演出默认背景音乐', baseFilename: 'bgm_battle' },
+  { slotId: 'bgm_boss', kind: 'bgm', engineKey: 'boss', label: '章节剧情 Boss 决战 BGM', description: '每章大型剧情决战专属史诗音乐', baseFilename: 'bgm_boss' },
+  { slotId: 'sfx_slash', kind: 'sfx', engineKey: 'slash', label: '剑戟斩击音效', description: '近战物理普攻与挥砍音效', baseFilename: 'sfx_slash' },
+  { slotId: 'sfx_heavy_impact', kind: 'sfx', engineKey: 'heavy_impact', label: '暴击重击音效', description: '重锤砸击与高伤暴击命中音效', baseFilename: 'sfx_heavy_impact' },
+  { slotId: 'sfx_arrow', kind: 'sfx', engineKey: 'arrow', label: '弓弩齐射音效', description: '远程弓箭与弩矢发射音效', baseFilename: 'sfx_arrow' },
+  { slotId: 'sfx_spell', kind: 'sfx', engineKey: 'spell', label: '奥术法术音效', description: '火焰、暗影与咒术施放音效', baseFilename: 'sfx_spell' },
+  { slotId: 'sfx_guard', kind: 'sfx', engineKey: 'guard', label: '铁盾援护音效', description: '重甲盾卫拦截格挡的金属碰撞音', baseFilename: 'sfx_guard' },
+  { slotId: 'sfx_heal', kind: 'sfx', engineKey: 'heal', label: '圣光治疗音效', description: '圣愈祈祷与治疗生效音效', baseFilename: 'sfx_heal' },
+];

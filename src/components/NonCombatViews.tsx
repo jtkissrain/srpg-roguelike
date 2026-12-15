@@ -21,7 +21,7 @@ import { RELIC_RARITY_STYLES } from './relicStyles';
 
 export const CampView: React.FC = () => {
   const campRestAll = useGameStore((s) => s.campRestAll);
-  const campTrainLeadership = useGameStore((s) => s.campTrainLeadership);
+  const campTrainXp = useGameStore((s) => s.campTrainXp);
   const setShowBarracks = useGameStore((s) => s.setShowBarracks);
 
   return (
@@ -51,13 +51,13 @@ export const CampView: React.FC = () => {
           </button>
 
           <button
-            onClick={campTrainLeadership}
+            onClick={campTrainXp}
             className="panel-stone hover:border-[#fbbf24] p-5 rounded-lg transition cursor-pointer group"
           >
             <Shield className="w-6 h-6 text-[#fbbf24] mb-2 group-hover:scale-110 transition" />
-            <div className="font-bold text-base text-[#f6ebd4]">全军阵法演练（全局统御 +2）</div>
+            <div className="font-bold text-base text-[#f6ebd4]">战地特训演练（全军 +160 XP）</div>
             <p className="text-xs text-[#b8a990] mt-1">
-              全局统御奖励永久 +2（最高累计 +10；满额后改为全军 +100 演练经验），对当前与新建战团均自动生效！
+              全体在营成员立即获得 +160 实战经验值（受经验遗物加成），加速突破满级与转职高阶！
             </p>
           </button>
         </div>
@@ -90,7 +90,7 @@ export const MerchantView: React.FC = () => {
             <div>
               <h2 className="text-2xl font-bold text-[#f6ebd4]">黑市行商与佣兵马车</h2>
               <p className="text-xs text-[#a8997e]">
-                招募新兵种、购置古老遗物或购买兵权敕令提升小队统御上限
+                招募精锐新兵种或购置古老遗物强化全军战力（每处黑市提供 3 名佣兵 + 3 件遗物）
               </p>
             </div>
           </div>
@@ -133,7 +133,7 @@ export const MerchantView: React.FC = () => {
                         [{cls.tier}阶] {cls.name}
                       </div>
                       <div className="text-[#a8997e]">
-                        占用 {cls.leadershipCost} · 队长统御 {computeUnitStats(offer.unit).leadership}
+                        HP {offer.unit.maxHp} · 移动 {cls.moveRange}格 · AP {cls.baseStats.ap}/PP {cls.baseStats.pp}
                       </div>
                       <p className="text-[#bfb097] line-clamp-2">{cls.description}</p>
                     </div>
@@ -180,59 +180,7 @@ export const MerchantView: React.FC = () => {
               );
             }
 
-            if (offer.kind === 'deploy_cap') {
-              return (
-                <div
-                  key={offer.id}
-                  className="panel-stone rounded-lg p-4 flex flex-col justify-between gap-3 border border-[#60a5fa]/50"
-                >
-                  <div>
-                    <div className="text-[10px] uppercase tracking-wider text-[#60a5fa] font-display font-bold">
-                      WAR COMMISSION
-                    </div>
-                    <div className="font-bold text-base text-[#f6ebd4] mt-1">
-                      扩军军令（出战名额 +{offer.deployCapAmount ?? 1}）
-                    </div>
-                    <p className="text-xs text-[#c8baa0] mt-1.5 leading-relaxed">
-                      永久提升每场战役可同时部署的战团数量 +{offer.deployCapAmount ?? 1}（上限 8 队）！
-                    </p>
-                  </div>
-                  <button
-                    disabled={!canBuy}
-                    onClick={() => buyShopOffer(offer.id)}
-                    className="btn-gold w-full py-2 rounded text-xs font-bold cursor-pointer"
-                  >
-                    {offer.purchased ? '已签署' : `签署军令 · ${offer.price} G`}
-                  </button>
-                </div>
-              );
-            }
-
-            return (
-              <div
-                key={offer.id}
-                className="panel-stone rounded-lg p-4 flex flex-col justify-between gap-3"
-              >
-                <div>
-                  <div className="text-[10px] uppercase tracking-wider text-[#38bdf8] font-display">
-                    IMPERIAL EDICT
-                  </div>
-                  <div className="font-bold text-base text-[#f6ebd4] mt-1">
-                    全局统御扩编敕令 (+{offer.leadershipAmount})
-                  </div>
-                  <p className="text-xs text-[#c8baa0] mt-1.5 leading-relaxed">
-                    全局统御奖励永久 +{offer.leadershipAmount}（累计上限 +10），当前与未来新建的所有小队均可自动享有！
-                  </p>
-                </div>
-                <button
-                  disabled={!canBuy}
-                  onClick={() => buyShopOffer(offer.id)}
-                  className="btn-gold w-full py-2 rounded text-xs font-bold cursor-pointer"
-                >
-                  {offer.purchased ? '已签署' : `购买敕令 · ${offer.price} G`}
-                </button>
-              </div>
-            );
+            return null;
           })}
         </div>
 
@@ -394,9 +342,7 @@ export const VictoryRewardView: React.FC = () => {
                           </span>
                         </div>
                         <div className="text-[#fbbf24]">
-                          [{cls.tier}阶] {cls.name} · 队长统御力{' '}
-                          <strong className="text-[#86efac]">{uStats.leadership}</strong> · 占用{' '}
-                          {cls.leadershipCost}
+                          [{cls.tier}阶] {cls.name} · 可独立带队组建新战团
                         </div>
                         <div className="text-[#cbbda4]">
                           HP {uStats.maxHp} · 攻 {uStats.atk} · 魔 {uStats.mag} · 防 {uStats.def} · 速 {uStats.spd}
@@ -425,7 +371,6 @@ export const VictoryRewardView: React.FC = () => {
               {reward.recruitChoices.map((u) => {
                 const cls = classRegistry.get(u.classId);
                 if (!cls) return null;
-                const uLead = computeUnitStats(u).leadership;
                 return (
                   <div
                     key={u.id}
@@ -445,7 +390,7 @@ export const VictoryRewardView: React.FC = () => {
                           [{cls.tier}阶] {cls.name}
                         </div>
                         <div className="text-[#a8997e]">
-                          占用 {cls.leadershipCost} · 统御 {uLead}
+                          HP {u.maxHp} · 移动 {cls.moveRange}格
                         </div>
                         <p className="text-[#bfb097] line-clamp-2">{cls.description}</p>
                       </div>

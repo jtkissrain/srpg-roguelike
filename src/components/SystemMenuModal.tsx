@@ -16,6 +16,7 @@ import {
 import type { DifficultyLevel } from '../engine/types';
 import { DIFFICULTY_CONFIGS } from '../engine/campaignGenerator';
 import { useGameStore } from '../store/gameStore';
+import { isLocalWorkshopAvailable } from '../workshopBridge';
 
 export const SystemMenuModal: React.FC = () => {
   const screen = useGameStore((s) => s.screen);
@@ -194,16 +195,18 @@ export const SystemMenuModal: React.FC = () => {
               </button>
             )}
 
-            <button
-              onClick={() => {
-                setShowSystemMenu(false);
-                setShowStageEditor(true);
-              }}
-              className="btn-iron w-full py-2.5 rounded text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer"
-            >
-              <MapIcon className="w-4 h-4 text-[#d4af37]" />
-              <span>永久数据工坊（关卡/角色/职业/技能）</span>
-            </button>
+            {isLocalWorkshopAvailable && (
+              <button
+                onClick={() => {
+                  setShowSystemMenu(false);
+                  setShowStageEditor(true);
+                }}
+                className="btn-iron w-full py-2.5 rounded text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <MapIcon className="w-4 h-4 text-[#d4af37]" />
+                <span>本地数据工坊（关卡/角色/立绘/音乐）</span>
+              </button>
+            )}
 
             <button
               onClick={() => {

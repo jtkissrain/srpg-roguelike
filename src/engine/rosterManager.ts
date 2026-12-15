@@ -21,7 +21,6 @@ import {
 } from './statCalculator';
 
 export const MAX_PLAYER_SQUADS = 12;
-export const MAX_GLOBAL_LEADERSHIP_BONUS = 10;
 
 /** 按队长阶位严格限制单支小队最大人数：1阶 4人 / 2阶 5人 / 3阶 6人 */
 export const TIER_MAX_SQUAD_MEMBERS: Record<1 | 2 | 3, number> = {
@@ -166,75 +165,39 @@ export function createUnitInstance(
 }
 
 /**
- * 单位占用的统御消耗：担任小队队长时仅占 50% 统御（向下取整）
+ * 自动同步未手动改名的小队名称为 `${队长姓名}战团`，并自动去重防止重名
  */
-export function getUnitLeadershipCost(
-  unit: UnitInstance,
-  isLeader = false
-): number {
-  const cls = classRegistry.get(unit.classId);
-  const base = cls?.leadershipCost ?? 8;
-  return isLeader ? Math.floor(base * 0.5) : base;
-}
-
-export function getSquadLeadershipUsed(
-  squad: Squad,
+export function syncSquadAutoNames(
+  squads: Squad[],
   unitsById: Record<string, UnitInstance>
-): number {
-  let total = 0;
-  for (const uid of squad.unitIds) {
-    const u = unitsById[uid];
-    if (!u) continue;
-    total += getUnitLeadershipCost(u, uid === squad.leaderUnitId);
+): Squad[] {
+  const usedNames = new Set<string>();
+  // Reserve custom names first
+  for (const sq of squads) {
+    if (sq.faction === 'player' && sq.customName && sq.name.trim()) {
+      usedNames.add(sq.name.trim());
+    }
   }
-  return total;
-}
 
-/**
- * 小队有效统御上限：
- * 玩家方 = 队长当前统御属性 + 全局统御奖励(globalLeadershipBonus) + 遗物统御加成
- * 敌方 = 预设 squad.maxLeadership
- */
-export function getEffectiveMaxLeadership(
-  squad: Squad,
-  unitsById: Record<string, UnitInstance>,
-  globalLeadershipBonus = 0,
-  relicIds: readonly string[] = []
-): number {
-  if (squad.faction === 'enemy') {
-    return squad.maxLeadership;
-  }
-  const leader =
-    unitsById[squad.leaderUnitId] ??
-    (squad.unitIds.length > 0 ? unitsById[squad.unitIds[0]] : undefined);
-  const leaderLeadership = leader ? computeUnitStats(leader, relicIds).leadership : 14;
-  const clampedGlobal = Math.min(MAX_GLOBAL_LEADERSHIP_BONUS, Math.max(0, globalLeadershipBonus));
-  let relicBonus = 0;
-  for (const rId of relicIds) {
-    relicBonus += relicRegistry.get(rId)?.modifiers.leadershipBonus ?? 0;
-  }
-  return Math.max(8, leaderLeadership + clampedGlobal + relicBonus);
-}
-
-export interface SquadLeadershipStatus {
-  used: number;
-  max: number;
-  overcap: number;
-  /** 超载惩罚百分比：每超出 1 点统御，全队攻/魔/防/抗/速/闪 -2%（上限 -50%） */
-  penaltyPct: number;
-}
-
-export function getSquadLeadershipStatus(
-  squad: Squad,
-  unitsById: Record<string, UnitInstance>,
-  globalLeadershipBonus = 0,
-  relicIds: readonly string[] = []
-): SquadLeadershipStatus {
-  const used = getSquadLeadershipUsed(squad, unitsById);
-  const max = getEffectiveMaxLeadership(squad, unitsById, globalLeadershipBonus, relicIds);
-  const overcap = squad.faction === 'player' ? Math.max(0, used - max) : 0;
-  const penaltyPct = Math.min(50, overcap * 2);
-  return { used, max, overcap, penaltyPct };
+  const suffixes = ['', ' Ⅱ', ' Ⅲ', ' Ⅳ', ' Ⅴ', ' Ⅵ', ' Ⅶ', ' Ⅷ'];
+  return squads.map((sq) => {
+    if (sq.faction !== 'player' || sq.customName) return sq;
+    const leader =
+      unitsById[sq.leaderUnitId] ??
+      (sq.unitIds.length > 0 ? unitsById[sq.unitIds[0]] : undefined);
+    const baseName = leader ? `${leader.name}战团` : '待命战团';
+    let candidate = baseName;
+    for (let i = 0; i < suffixes.length; i++) {
+      const attempt = `${baseName}${suffixes[i]}`;
+      if (!usedNames.has(attempt)) {
+        candidate = attempt;
+        break;
+      }
+    }
+    usedNames.add(candidate);
+    if (candidate === sq.name) return sq;
+    return { ...sq, name: candidate };
+  });
 }
 
 export interface SquadMobilityDetails {
@@ -500,8 +463,6 @@ export function promoteUnit(
 
   // Preserve ALL earned growth & bonus stats from previous tier(s) cleanly!
   // New Lv.1 stat = targetCls.baseStats[k] + nextBonus[k], guaranteed >= preStats[k] + promotion boost.
-  // Leadership does not infinitely stack across tiers; instead keep protagonist's initial
-  // leadership advantage cleanly onto the new tier's leadership baseline (18->30->42)!
   const carryoverKeys: Array<keyof BaseStats> = [
     'maxHp',
     'atk',
@@ -519,11 +480,6 @@ export function promoteUnit(
     const minToKeepCurrent = Math.max(0, preStats[k] - targetCls.baseStats[k]);
     nextBonus[k] = Math.max(earnedAboveOldBase, minToKeepCurrent);
   }
-  // Ensure leadership never drops on promotion while staying tightly bounded around tier curve
-  const oldLead = preStats.leadership;
-  const newBaseLead = targetCls.baseStats.leadership ?? 30;
-  const protagonistInitialBonus = unit.bonusStats?.leadership ?? 0;
-  nextBonus.leadership = Math.max(protagonistInitialBonus, oldLead - newBaseLead);
 
   const promoted: UnitInstance = {
     ...unit,
@@ -548,10 +504,8 @@ export function canPlaceUnitInSquad(
   unit: UnitInstance,
   row: GridRow,
   col: GridCol,
-  unitsById: Record<string, UnitInstance>,
-  globalLeadershipBonus = 0,
-  relicIds: readonly string[] = []
-): { ok: boolean; reason?: string; willOvercap?: boolean; overcapAmount?: number; penaltyPct?: number } {
+  unitsById: Record<string, UnitInstance>
+): { ok: boolean; reason?: string } {
   const alreadyInSquad = squad.unitIds.includes(unit.id);
 
   const maxMembers = getSquadMaxMembers(squad, unitsById);
@@ -574,18 +528,5 @@ export function canPlaceUnitInSquad(
     return { ok: false, reason: '该格位已被其他成员占用' };
   }
 
-  const used = getSquadLeadershipUsed(squad, unitsById);
-  const addedCost = alreadyInSquad
-    ? 0
-    : getUnitLeadershipCost(unit, squad.unitIds.length === 0);
-  const maxL = getEffectiveMaxLeadership(squad, unitsById, globalLeadershipBonus, relicIds);
-  const overcapAmount = Math.max(0, used + addedCost - maxL);
-  const penaltyPct = Math.min(50, overcapAmount * 2);
-
-  return {
-    ok: true,
-    willOvercap: overcapAmount > 0,
-    overcapAmount,
-    penaltyPct,
-  };
+  return { ok: true };
 }

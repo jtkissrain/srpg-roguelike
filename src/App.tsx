@@ -15,7 +15,7 @@ import { BarracksModal } from './components/BarracksModal';
 import { CodexModal } from './components/CodexModal';
 import { UnitDetailModal } from './components/UnitDetailModal';
 import { SystemMenuModal } from './components/SystemMenuModal';
-import { DataWorkshopModal } from './components/DataWorkshopModal';
+import { LocalWorkshopModal } from './workshopBridge';
 import { StoryDialogModal } from './components/StoryModal';
 import { soundEngine } from './audio/soundEngine';
 
@@ -176,7 +176,7 @@ export const App: React.FC = () => {
       {activeStoryDialog && <StoryDialogModal />}
       {showBarracks && <BarracksModal />}
       {showCodex && <CodexModal />}
-      {showStageEditor && <DataWorkshopModal />}
+      {showStageEditor && LocalWorkshopModal && <LocalWorkshopModal />}
       {showSystemMenu && <SystemMenuModal />}
       {inspectedUnit && (
         <UnitDetailModal

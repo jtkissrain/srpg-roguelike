@@ -4,6 +4,7 @@ import type { DifficultyLevel } from '../engine/types';
 import { DIFFICULTY_CONFIGS } from '../engine/campaignGenerator';
 import { useGameStore } from '../store/gameStore';
 import { hashStringToSeed } from '../engine/rng';
+import { isLocalWorkshopAvailable } from '../workshopBridge';
 
 const DIFFICULTIES: DifficultyLevel[] = ['standard', 'hardcore', 'nightmare'];
 
@@ -127,14 +128,16 @@ export const TitleScreen: React.FC = () => {
             </span>
           </button>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            <button
-              onClick={() => setShowStageEditor(true)}
-              className="btn-iron py-2.5 rounded text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
-            >
-              <MapIcon className="w-4 h-4 text-[#d4af37]" />
-              <span>永久数据工坊（关卡/角色/职业/技能）</span>
-            </button>
+          <div className={`grid grid-cols-1 ${isLocalWorkshopAvailable ? 'sm:grid-cols-2' : ''} gap-2`}>
+            {isLocalWorkshopAvailable && (
+              <button
+                onClick={() => setShowStageEditor(true)}
+                className="btn-iron py-2.5 rounded text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <MapIcon className="w-4 h-4 text-[#d4af37]" />
+                <span>本地数据工坊（关卡/角色/立绘/音乐）</span>
+              </button>
+            )}
             <button
               onClick={() => setShowCodex(true)}
               className="btn-iron py-2.5 rounded text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"

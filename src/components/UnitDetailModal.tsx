@@ -147,16 +147,12 @@ export const UnitDetailModal: React.FC<UnitDetailModalProps> = ({
             </div>
 
             <div className="w-full mt-3 panel-stone rounded p-3 text-xs space-y-1.5">
-              <div className="flex justify-between text-[#86efac] font-semibold">
-                <span>队长统御力</span>
-                <span>{stats.leadership}</span>
-              </div>
-              <div className="flex justify-between text-[#d4af37] font-semibold">
-                <span>编队占用（队长半价）</span>
-                <span>
-                  {cls.leadershipCost}（队长 {Math.floor(cls.leadershipCost * 0.5)}）
-                </span>
-              </div>
+              {unit.isProtagonist && (
+                <div className="flex justify-between text-[#fde047] font-semibold">
+                  <span>队长编制上限</span>
+                  <span>{cls.tier === 1 ? '4 人' : cls.tier === 2 ? '5 人' : '6 人'}</span>
+                </div>
+              )}
               <div className="flex justify-between text-[#c8baa0]">
                 <span>机动力 / 射程</span>
                 <span>
@@ -303,7 +299,7 @@ export const UnitDetailModal: React.FC<UnitDetailModalProps> = ({
                 { label: '闪避 EVA', val: `${stats.eva}%`, color: 'text-[#a3e635]' },
                 { label: '主动 AP', val: stats.ap, color: 'text-[#f59e0b]' },
                 { label: '被动 PP', val: stats.pp, color: 'text-[#38bdf8]' },
-                { label: '统御 LEAD', val: stats.leadership, color: 'text-[#86efac]' },
+                { label: '移动 MOV', val: `${cls.moveRange}格`, color: 'text-[#86efac]' },
               ].map((s) => (
                 <div key={s.label} className="panel-stone rounded px-2.5 py-2 text-center">
                   <div className="text-[10px] text-[#9b8d75]">{s.label}</div>
@@ -393,7 +389,7 @@ export const UnitDetailModal: React.FC<UnitDetailModalProps> = ({
                               [{target.tier}阶] {target.name}
                             </span>
                             <span className="text-[11px] text-[#a8997e]">
-                              统御 {target.leadershipCost} · AP {target.baseStats.ap}/PP {target.baseStats.pp}
+                              移动 {target.moveRange}格 · AP {target.baseStats.ap}/PP {target.baseStats.pp}
                             </span>
                           </div>
                           <p className="text-[11px] text-[#b9ab92] mt-1">{target.description}</p>

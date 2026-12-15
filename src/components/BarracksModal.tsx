@@ -1,17 +1,13 @@
 import React, { useMemo, useState } from 'react';
-import { AlertTriangle, Crown, Info, Plus, Shield, Star, Trash2, Users, X } from 'lucide-react';
+import { Check, Crown, Info, Pencil, Plus, Shield, Star, Trash2, Users, X } from 'lucide-react';
 import type { GridCol, GridRow } from '../engine/types';
 import { classRegistry } from '../engine/registries';
 import {
   canUnitBeCaptain,
-  getSquadLeadershipStatus,
   getSquadMaxMembers,
   getSquadMobilityDetails,
-  getUnitLeadershipCost,
-  MAX_GLOBAL_LEADERSHIP_BONUS,
   MAX_PLAYER_SQUADS,
 } from '../engine/rosterManager';
-import { computeUnitStats } from '../engine/statCalculator';
 import { getPortraitDataUrlSync } from '../pixi/textureLoader';
 import { useGameStore } from '../store/gameStore';
 
@@ -19,13 +15,13 @@ export const BarracksModal: React.FC = () => {
   const squads = useGameStore((s) => s.squads);
   const units = useGameStore((s) => s.units);
   const relicIds = useGameStore((s) => s.relicIds);
-  const globalLeadershipBonus = useGameStore((s) => s.globalLeadershipBonus ?? 0);
   const gold = useGameStore((s) => s.gold);
   const tacticalMap = useGameStore((s) => s.tacticalMap);
   const setShowBarracks = useGameStore((s) => s.setShowBarracks);
   const setInspectedUnitId = useGameStore((s) => s.setInspectedUnitId);
   const createNewSquad = useGameStore((s) => s.createNewSquad);
   const disbandSquad = useGameStore((s) => s.disbandSquad);
+  const renameSquad = useGameStore((s) => s.renameSquad);
   const placeUnitInSquad = useGameStore((s) => s.placeUnitInSquad);
   const removeUnitFromSquad = useGameStore((s) => s.removeUnitFromSquad);
   const setSquadLeader = useGameStore((s) => s.setSquadLeader);
@@ -33,6 +29,8 @@ export const BarracksModal: React.FC = () => {
   const [selectedSquadId, setSelectedSquadId] = useState<string>(squads[0]?.id ?? '');
   const [selectedUnitId, setSelectedUnitId] = useState<string | null>(null);
   const [newCaptainId, setNewCaptainId] = useState<string>('');
+  const [renamingSquadId, setRenamingSquadId] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState<string>('');
 
   const inBattle = Boolean(tacticalMap);
   const activeSquad = squads.find((s) => s.id === selectedSquadId) ?? squads[0];
@@ -49,11 +47,12 @@ export const BarracksModal: React.FC = () => {
     () =>
       Object.values(units)
         .filter((u) => !assignedSet.has(u.id))
-        .sort(
-          (a, b) =>
-            computeUnitStats(b, relicIds).leadership - computeUnitStats(a, relicIds).leadership
-        ),
-    [units, assignedSet, relicIds]
+        .sort((a, b) => {
+          const pDiff = Number(Boolean(b.isProtagonist)) - Number(Boolean(a.isProtagonist));
+          if (pDiff !== 0) return pDiff;
+          return b.level - a.level;
+        }),
+    [units, assignedSet]
   );
 
   const reserveProtagonists = useMemo(
@@ -63,16 +62,10 @@ export const BarracksModal: React.FC = () => {
 
   if (!activeSquad) return null;
 
-  const leadStatus = getSquadLeadershipStatus(
-    activeSquad,
-    units,
-    globalLeadershipBonus,
-    relicIds
-  );
   const maxMembers = getSquadMaxMembers(activeSquad, units);
   const mobility = getSquadMobilityDetails(activeSquad, units, relicIds);
   const leaderUnit = units[activeSquad.leaderUnitId];
-  const leaderLeadStat = leaderUnit ? computeUnitStats(leaderUnit, relicIds).leadership : 0;
+  const leaderTier = leaderUnit ? classRegistry.get(leaderUnit.classId)?.tier ?? 1 : 1;
 
   const handleCellClick = (row: GridRow, col: GridCol) => {
     const occupantId = activeSquad.unitIds.find((id) => {
@@ -127,14 +120,11 @@ export const BarracksModal: React.FC = () => {
                 )}
               </h2>
               <p className="text-xs text-[#a8997e]">
-                仅★铁誓主角可任队长（1阶带 4 人 / 2阶 5 人 / 3阶 6 人）；队长自身占 50% 统御；新建小队免费。
+                仅★铁誓主角可任队长（1阶带 4 人 / 2阶 5 人 / 3阶 6 人）；新建战团免费，所有战团均可全员出战！
               </p>
             </div>
           </div>
           <div className="flex items-center gap-2.5">
-            <div className="text-xs px-3 py-1.5 rounded panel-stone text-[#38bdf8] font-semibold">
-              全局统御：+{globalLeadershipBonus}/{MAX_GLOBAL_LEADERSHIP_BONUS}
-            </div>
             <div className="text-xs px-3 py-1.5 rounded panel-stone text-[#f5d073] font-semibold">
               军费：{gold} G
             </div>
@@ -155,7 +145,8 @@ export const BarracksModal: React.FC = () => {
               远征小队 ({squads.length}/{MAX_PLAYER_SQUADS})
             </div>
             {squads.map((sq) => {
-              const st = getSquadLeadershipStatus(sq, units, globalLeadershipBonus, relicIds);
+              const sqMax = getSquadMaxMembers(sq, units);
+              const sqLeader = units[sq.leaderUnitId];
               const isSel = sq.id === activeSquad.id;
               return (
                 <button
@@ -163,40 +154,34 @@ export const BarracksModal: React.FC = () => {
                   onClick={() => {
                     setSelectedSquadId(sq.id);
                     setSelectedUnitId(null);
+                    setRenamingSquadId(null);
                   }}
                   className={`w-full text-left p-3 rounded border transition cursor-pointer ${
-                    st.overcap > 0
-                      ? isSel
-                        ? 'bg-[#451717] border-[#ef4444]'
-                        : 'bg-[#2a1212] border-[#ef4444]/70 hover:border-[#f87171]'
-                      : isSel
+                    isSel
                       ? 'bg-[#3b2f21] border-[#d4af37]'
                       : 'panel-stone hover:border-[#b99b63]/60'
                   }`}
                 >
                   <div className="font-bold text-sm text-[#f4e8d1] flex items-center justify-between gap-1">
                     <span className="truncate">{sq.name}</span>
-                    <span className="text-xs text-[#b9ab92] shrink-0">
-                      {sq.unitIds.length}/{getSquadMaxMembers(sq, units)} 人
+                    <span className="text-xs text-[#93c5fd] shrink-0">
+                      {sq.unitIds.length}/{sqMax} 人
                     </span>
                   </div>
-                  <div className="mt-1.5 flex items-center justify-between text-[11px] text-[#c4b49a]">
-                    <span>统御负载</span>
-                    <span className={st.overcap > 0 ? 'text-[#f87171] font-bold' : 'text-[#fbbf24]'}>
-                      {st.used} / {st.max}
+                  <div className="mt-1 flex items-center justify-between text-[11px] text-[#c4b49a]">
+                    <span className="truncate">
+                      队长：{sqLeader ? `★${sqLeader.name}` : '空缺'}
+                    </span>
+                    <span className="text-[10px] text-[#a8997e] shrink-0">
+                      {sq.customName ? '自定义名' : '随队长命名'}
                     </span>
                   </div>
-                  <div className="w-full h-1.5 bg-black/60 rounded overflow-hidden mt-1">
+                  <div className="w-full h-1.5 bg-black/60 rounded overflow-hidden mt-1.5">
                     <div
-                      className={`h-full ${st.overcap > 0 ? 'bg-[#ef4444]' : 'bg-[#d4af37]'}`}
-                      style={{ width: `${Math.min(100, (st.used / Math.max(1, st.max)) * 100)}%` }}
+                      className="h-full bg-[#d4af37]"
+                      style={{ width: `${Math.min(100, (sq.unitIds.length / Math.max(1, sqMax)) * 100)}%` }}
                     />
                   </div>
-                  {st.overcap > 0 && (
-                    <div className="mt-1 text-[10px] text-[#fca5a5] font-semibold">
-                      ⚠ 超载 +{st.overcap}（全属性 -{st.penaltyPct}%）
-                    </div>
-                  )}
                 </button>
               );
             })}
@@ -215,10 +200,10 @@ export const BarracksModal: React.FC = () => {
                       className="w-full bg-[#171310] border border-[#8e7447]/45 rounded px-2 py-1 text-[11px] text-[#f5ead4]"
                     >
                       {reserveProtagonists.map((u) => {
-                        const lead = computeUnitStats(u, relicIds).leadership;
+                        const cls = classRegistry.get(u.classId);
                         return (
                           <option key={u.id} value={u.id}>
-                            ★{u.name}（统御 {lead} · Lv.{u.level}）
+                            ★{u.name}（{cls?.tier ?? 1}阶 {cls?.name ?? ''} · Lv.{u.level}）
                           </option>
                         );
                       })}
@@ -245,13 +230,59 @@ export const BarracksModal: React.FC = () => {
             <div>
               <div className="flex items-start justify-between gap-3 mb-3">
                 <div>
-                  <div className="flex items-center gap-2">
-                    <h3 className="text-base font-bold text-[#f6e8cc]">
-                      {activeSquad.name}{' '}
-                      <span className="text-xs font-normal text-[#93c5fd]">
-                        （编制 {activeSquad.unitIds.length}/{maxMembers} 人）
-                      </span>
-                    </h3>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    {renamingSquadId === activeSquad.id ? (
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          renameSquad(activeSquad.id, renameDraft);
+                          setRenamingSquadId(null);
+                        }}
+                        className="flex items-center gap-1.5"
+                      >
+                        <input
+                          autoFocus
+                          value={renameDraft}
+                          onChange={(e) => setRenameDraft(e.target.value)}
+                          placeholder="留空则恢复自动随队长命名"
+                          className="bg-black/60 border border-[#fbbf24] rounded px-2.5 py-1 text-xs text-[#f6ebd4] w-48 focus:outline-none"
+                        />
+                        <button
+                          type="submit"
+                          className="btn-gold px-2 py-1 rounded text-[11px] font-bold flex items-center gap-0.5 cursor-pointer"
+                        >
+                          <Check className="w-3 h-3" />
+                          保存
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setRenamingSquadId(null)}
+                          className="btn-iron px-2 py-1 rounded text-[11px] cursor-pointer"
+                        >
+                          取消
+                        </button>
+                      </form>
+                    ) : (
+                      <>
+                        <h3 className="text-base font-bold text-[#f6e8cc]">
+                          {activeSquad.name}{' '}
+                          <span className="text-xs font-normal text-[#93c5fd]">
+                            （编制 {activeSquad.unitIds.length}/{maxMembers} 人 · {leaderTier}阶队长上限）
+                          </span>
+                        </h3>
+                        <button
+                          onClick={() => {
+                            setRenamingSquadId(activeSquad.id);
+                            setRenameDraft(activeSquad.name);
+                          }}
+                          className="text-[10px] px-2 py-0.5 rounded bg-black/45 hover:bg-[#3a2f22] text-[#fde68a] border border-[#b99b63]/40 flex items-center gap-1 cursor-pointer"
+                          title="修改队伍名称（留空可恢复自动随队长命名）"
+                        >
+                          <Pencil className="w-3 h-3" />
+                          改名
+                        </button>
+                      </>
+                    )}
                     {!inBattle && squads.length > 1 && (
                       <button
                         onClick={() => disbandSquad(activeSquad.id)}
@@ -261,25 +292,6 @@ export const BarracksModal: React.FC = () => {
                         解散小队
                       </button>
                     )}
-                  </div>
-                  <div className="text-xs text-[#a8997e] mt-0.5">
-                    统御负载：
-                    <span
-                      className={
-                        leadStatus.overcap > 0
-                          ? 'text-[#f87171] font-bold'
-                          : 'text-[#fbbf24] font-semibold'
-                      }
-                    >
-                      {leadStatus.used} / {leadStatus.max}
-                    </span>
-                    <span className="text-[11px] text-[#9b8d75] ml-1.5">
-                      （队长统御 {leaderLeadStat} + 全局 {globalLeadershipBonus}
-                      {leadStatus.max - leaderLeadStat - globalLeadershipBonus > 0
-                        ? ` + 遗物 ${leadStatus.max - leaderLeadStat - globalLeadershipBonus}`
-                        : ''}
-                      ）
-                    </span>
                   </div>
                   <div className="text-xs text-[#a8997e] mt-0.5">
                     移动力 <span className="text-[#93c5fd] font-bold">{mobility.moveRange} 格</span>
@@ -300,18 +312,6 @@ export const BarracksModal: React.FC = () => {
                   </div>
                 )}
               </div>
-
-              {/* Red Overcap Warning Banner */}
-              {leadStatus.overcap > 0 && (
-                <div className="mb-3 px-3.5 py-2 rounded bg-[#4a1414]/90 border border-[#ef4444] text-xs text-[#fecaca] flex items-center gap-2">
-                  <AlertTriangle className="w-4 h-4 text-[#f87171] shrink-0" />
-                  <span>
-                    <strong className="text-[#f87171]">统御超载警告：</strong>当前超出上限{' '}
-                    <strong>+{leadStatus.overcap}</strong> 点，本小队全体成员战斗中攻/魔/防/抗/速/闪暂降{' '}
-                    <strong>-{leadStatus.penaltyPct}%</strong>！可更换高统御队长、移出成员或提升全局统御解除惩罚。
-                  </span>
-                </div>
-              )}
 
               {/* Column Headers */}
               <div className="grid grid-cols-3 gap-3 mb-2 text-center text-xs font-semibold text-[#b8a789]">
@@ -336,8 +336,6 @@ export const BarracksModal: React.FC = () => {
                     const cls = occupant ? classRegistry.get(occupant.classId) : null;
                     const isPicked = occupant && occupant.id === selectedUnitId;
                     const isLeader = occupant && activeSquad.leaderUnitId === occupant.id;
-                    const occCost = occupant ? getUnitLeadershipCost(occupant, Boolean(isLeader)) : 0;
-                    const occLead = occupant ? computeUnitStats(occupant, relicIds).leadership : 0;
 
                     return (
                       <div
@@ -377,14 +375,9 @@ export const BarracksModal: React.FC = () => {
                                   [{cls.tier}阶] {cls.name} Lv.{occupant.level}
                                 </div>
                                 <div className="text-[10px] text-[#a3947a] mt-0.5">
-                                  {isLeader ? (
-                                    <span className="text-[#86efac]">
-                                      占 {occCost}(半价) · 统御 {occLead}
-                                    </span>
-                                  ) : (
-                                    <span>
-                                      占 {occCost} · 统御 {occLead}
-                                    </span>
+                                  HP {occupant.currentHp}/{occupant.maxHp}
+                                  {isLeader && (
+                                    <span className="text-[#fbbf24] ml-1.5 font-semibold">· 队长</span>
                                   )}
                                 </div>
                                 {/* HP mini bar */}
@@ -464,7 +457,6 @@ export const BarracksModal: React.FC = () => {
                   const cls = classRegistry.get(u.classId);
                   if (!cls) return null;
                   const isPicked = selectedUnitId === u.id;
-                  const uLead = computeUnitStats(u, relicIds).leadership;
                   return (
                     <div
                       key={u.id}
@@ -493,7 +485,8 @@ export const BarracksModal: React.FC = () => {
                           [{cls.tier}阶] {cls.name}
                         </div>
                         <div className="text-[10px] text-[#a3947a]">
-                          占用 {cls.leadershipCost} · 统御 {uLead} · HP {u.currentHp}/{u.maxHp}
+                          HP {u.currentHp}/{u.maxHp}
+                          {u.isProtagonist ? ' · 可任队长' : ''}
                         </div>
                       </div>
                       <button

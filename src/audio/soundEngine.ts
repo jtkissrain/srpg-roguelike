@@ -1,6 +1,7 @@
 // ============================================================================
 // Dark Medieval Fantasy Audio Engine (src/audio/soundEngine.ts)
-// - Automatically loads external .ogg audio from public/assets/audio/ if present
+// - Automatically loads external .mp3 (preferred) or .ogg from public/assets/audio/
+// - Supports hot cache invalidation when local MP3 files are uploaded/deleted
 // - Gracefully synthesizes dark medieval BGM & tactile combat SFX via Web Audio API
 //   when external files are not yet added!
 // ============================================================================
@@ -22,21 +23,28 @@ export type SfxId =
   | 'victory'
   | 'promote';
 
-const BGM_FILE_MAP: Record<BgmTrack, string> = {
-  title: AUDIO_ASSETS.bgmTitle,
-  campaign: AUDIO_ASSETS.bgmCampaign,
-  tactical: AUDIO_ASSETS.bgmTactical,
-  battle: AUDIO_ASSETS.bgmBattle,
-  boss: AUDIO_ASSETS.bgmBoss,
+function withOggFallback(mp3Path: string): string[] {
+  if (mp3Path.endsWith('.mp3')) {
+    return [mp3Path, mp3Path.replace(/\.mp3$/i, '.ogg')];
+  }
+  return [mp3Path];
+}
+
+const BGM_CANDIDATES_MAP: Record<BgmTrack, string[]> = {
+  title: withOggFallback(AUDIO_ASSETS.bgmTitle),
+  campaign: withOggFallback(AUDIO_ASSETS.bgmCampaign),
+  tactical: withOggFallback(AUDIO_ASSETS.bgmTactical),
+  battle: withOggFallback(AUDIO_ASSETS.bgmBattle),
+  boss: withOggFallback(AUDIO_ASSETS.bgmBoss),
 };
 
-const SFX_FILE_MAP: Partial<Record<SfxId, string>> = {
-  slash: AUDIO_ASSETS.sfxSlash,
-  heavy_impact: AUDIO_ASSETS.sfxHeavyImpact,
-  arrow: AUDIO_ASSETS.sfxArrow,
-  spell: AUDIO_ASSETS.sfxSpell,
-  guard: AUDIO_ASSETS.sfxGuard,
-  heal: AUDIO_ASSETS.sfxHeal,
+const SFX_CANDIDATES_MAP: Partial<Record<SfxId, string[]>> = {
+  slash: withOggFallback(AUDIO_ASSETS.sfxSlash),
+  heavy_impact: withOggFallback(AUDIO_ASSETS.sfxHeavyImpact),
+  arrow: withOggFallback(AUDIO_ASSETS.sfxArrow),
+  spell: withOggFallback(AUDIO_ASSETS.sfxSpell),
+  guard: withOggFallback(AUDIO_ASSETS.sfxGuard),
+  heal: withOggFallback(AUDIO_ASSETS.sfxHeal),
 };
 
 // Dark medieval Dorian/Phrygian scale frequencies (Hz)
@@ -90,7 +98,9 @@ class SoundEngine {
   private synthStep = 0;
 
   private externalAudioEl: HTMLAudioElement | null = null;
-  private fileExistsCache = new Map<string, boolean>();
+  private previewAudioEl: HTMLAudioElement | null = null;
+  private resolvedUrlCache = new Map<string, string | null>();
+  private cacheVersion = 1;
   private unlocked = false;
 
   constructor() {
@@ -148,20 +158,84 @@ class SoundEngine {
     this.applyVolumes();
   }
 
-  private async probeAudioFile(url: string): Promise<boolean> {
-    if (this.fileExistsCache.has(url)) {
-      return this.fileExistsCache.get(url)!;
-    }
+  private async probeSingleUrl(url: string): Promise<boolean> {
     try {
-      const res = await fetch(url, { method: 'HEAD' });
+      const bustUrl = `${url}?v=${this.cacheVersion}`;
+      const res = await fetch(bustUrl, { method: 'HEAD', cache: 'no-store' });
       const contentType = res.headers.get('content-type') ?? '';
-      const ok = res.ok && !contentType.includes('text/html');
-      this.fileExistsCache.set(url, ok);
-      return ok;
+      return res.ok && !contentType.includes('text/html');
     } catch {
-      this.fileExistsCache.set(url, false);
       return false;
     }
+  }
+
+  private async resolveAudioCandidates(cacheKey: string, candidates: string[]): Promise<string | null> {
+    if (this.resolvedUrlCache.has(cacheKey)) {
+      return this.resolvedUrlCache.get(cacheKey) ?? null;
+    }
+    for (const url of candidates) {
+      if (await this.probeSingleUrl(url)) {
+        const versioned = `${url}?v=${this.cacheVersion}`;
+        this.resolvedUrlCache.set(cacheKey, versioned);
+        return versioned;
+      }
+    }
+    this.resolvedUrlCache.set(cacheKey, null);
+    return null;
+  }
+
+  /** Called after local disk MP3 upload/delete to hot-reload audio immediately without page refresh */
+  public invalidateAudioCache(): void {
+    this.cacheVersion = Date.now();
+    this.resolvedUrlCache.clear();
+    if (this.currentTrack && this.unlocked) {
+      const track = this.currentTrack;
+      void this.startTrackInternal(track);
+    }
+  }
+
+  public stopPreview(): void {
+    if (this.previewAudioEl) {
+      this.previewAudioEl.pause();
+      this.previewAudioEl.src = '';
+      this.previewAudioEl = null;
+    }
+  }
+
+  public async previewSlot(kind: 'bgm' | 'sfx', engineKey: string): Promise<void> {
+    this.stopPreview();
+    if (kind === 'sfx') {
+      const id = engineKey as SfxId;
+      const candidates = SFX_CANDIDATES_MAP[id];
+      if (candidates) {
+        const resolved = await this.resolveAudioCandidates(`sfx:${id}`, candidates);
+        if (resolved) {
+          const a = new Audio(resolved);
+          a.volume = this.sfxVolume;
+          this.previewAudioEl = a;
+          void a.play().catch(() => {});
+          return;
+        }
+      }
+      this.playSfx(id);
+      return;
+    }
+    const track = engineKey as BgmTrack;
+    const candidates = BGM_CANDIDATES_MAP[track];
+    if (candidates) {
+      const resolved = await this.resolveAudioCandidates(`bgm:${track}`, candidates);
+      if (resolved) {
+        const a = new Audio(resolved);
+        a.volume = this.bgmVolume;
+        this.previewAudioEl = a;
+        void a.play().catch(() => {});
+        return;
+      }
+    }
+    // Fallback: switch live BGM briefly to hear synth track
+    this.unlocked = true;
+    this.currentTrack = track;
+    void this.startTrackInternal(track);
   }
 
   public stopBgm(): void {
@@ -189,12 +263,12 @@ class SoundEngine {
     this.stopBgm();
     if (this.currentTrack !== track) return;
 
-    const url = BGM_FILE_MAP[track];
-    const hasFile = await this.probeAudioFile(url);
+    const candidates = BGM_CANDIDATES_MAP[track];
+    const resolvedUrl = await this.resolveAudioCandidates(`bgm:${track}`, candidates);
     if (this.currentTrack !== track) return;
 
-    if (hasFile) {
-      const audio = new Audio(url);
+    if (resolvedUrl) {
+      const audio = new Audio(resolvedUrl);
       audio.loop = true;
       audio.volume = this.muted ? 0 : this.bgmVolume;
       this.externalAudioEl = audio;
@@ -281,15 +355,19 @@ class SoundEngine {
   public playSfx(id: SfxId): void {
     if (this.muted || this.sfxVolume <= 0.01) return;
 
-    const extUrl = SFX_FILE_MAP[id];
-    if (extUrl && this.fileExistsCache.get(extUrl) === true) {
-      const a = new Audio(extUrl);
-      a.volume = this.sfxVolume;
-      void a.play().catch(() => {});
-      return;
-    }
-    if (extUrl && !this.fileExistsCache.has(extUrl)) {
-      void this.probeAudioFile(extUrl);
+    const candidates = SFX_CANDIDATES_MAP[id];
+    const cacheKey = `sfx:${id}`;
+    if (candidates) {
+      const cachedUrl = this.resolvedUrlCache.get(cacheKey);
+      if (cachedUrl) {
+        const a = new Audio(cachedUrl);
+        a.volume = this.sfxVolume;
+        void a.play().catch(() => {});
+        return;
+      }
+      if (!this.resolvedUrlCache.has(cacheKey)) {
+        void this.resolveAudioCandidates(cacheKey, candidates);
+      }
     }
 
     const ctx = this.ensureContext();

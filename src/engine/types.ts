@@ -43,7 +43,6 @@ export interface BaseStats {
   def: number;
   res: number;
   spd: number;
-  leadership: number; // 队长统御力：担任队长时决定本小队基础统御上限
   crit: number; // 0-100
   acc: number;  // 0-100
   eva: number;  // 0-100
@@ -58,7 +57,6 @@ export interface StatGrowth {
   def: number;
   res: number;
   spd: number;
-  leadership: number;
 }
 
 export interface HeraldrySpec {
@@ -88,7 +86,6 @@ export interface ClassDef {
   tier: 1 | 2 | 3;
   role: UnitRole;
   tags: UnitTag[];
-  leadershipCost: number;
   recruitCost: number;
   promoteCost?: number;
   moveRange: number;
@@ -259,7 +256,7 @@ export interface UnitInstance {
   bonusStats?: Partial<BaseStats>;
   /** Career lineage of previous class IDs */
   promotionHistory?: string[];
-  /** True for the 8 core Iron Oath protagonists (higher stats & commander leadership) */
+  /** True for the 8 core Iron Oath protagonists (can serve as squad captains) */
   isProtagonist?: boolean;
 }
 
@@ -275,10 +272,11 @@ export type EliteAffixId =
 export interface Squad {
   id: string;
   name: string;
+  /** True when the player explicitly renamed the squad; false/undefined auto-syncs to `${leader.name}战团` */
+  customName?: boolean;
   faction: Faction;
   leaderUnitId: string;
   unitIds: string[];
-  maxLeadership: number;
   /** Position on tactical map */
   mapX: number;
   mapY: number;
@@ -301,7 +299,6 @@ export interface RelicDef {
   icon: 'banner' | 'chalice' | 'anvil' | 'lantern' | 'crown' | 'dagger' | 'tome' | 'shield';
   modifiers: {
     statBonus?: Partial<BaseStats>;
-    leadershipBonus?: number;
     goldBonusPct?: number;
     healAfterBattlePct?: number;
     startingStatus?: { statusId: StatusId; duration: number; roleFilter?: UnitRole };
@@ -531,7 +528,6 @@ export interface TacticalMapState {
   objective: TacticalObjective;
   surviveTurnsTarget?: number;
   bossSquadId?: string;
-  deploymentCap: number;
   deploymentZones: Array<{ x: number; y: number }>;
   affixes: EliteAffixId[];
   reinforcements: ReinforcementWave[];
@@ -647,13 +643,11 @@ export interface CampaignActMap {
 
 export interface ShopOffer {
   id: string;
-  kind: 'unit' | 'relic' | 'leadership' | 'deploy_cap';
+  kind: 'unit' | 'relic';
   price: number;
   purchased: boolean;
   unit?: UnitInstance;
   relicId?: string;
-  leadershipAmount?: number;
-  deployCapAmount?: number;
 }
 
 export interface StoryBeat {

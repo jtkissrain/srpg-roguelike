@@ -39,10 +39,9 @@ import {
   canUnitBeCaptain,
   createUnitInstance,
   getSquadHpSummary,
-  getSquadLeadershipStatus,
-  MAX_GLOBAL_LEADERSHIP_BONUS,
   MAX_PLAYER_SQUADS,
   promoteUnit,
+  syncSquadAutoNames,
 } from '../engine/rosterManager';
 import {
   canSquadCaptureTile,
@@ -71,7 +70,7 @@ import {
   PermanentModsData,
   savePermanentMods,
   StarterHeroOverride,
-} from './permanentMods';
+} from '../workshopBridge';
 
 bootstrapGameData();
 const initialPermanentMods = loadPermanentMods();
@@ -87,7 +86,7 @@ export interface DefaultStarterSpec {
   reunionOrder?: 1 | 2 | 3 | 4;
   row?: GridRow;
   col?: GridCol;
-  /** 主角团专属基础属性与初始统御优势（仅主角可任队长） */
+  /** 主角团专属基础属性优势（仅主角可任队长） */
   protagonistBonus: Partial<BaseStats>;
 }
 
@@ -102,8 +101,7 @@ export const DEFAULT_STARTER_HEROES: DefaultStarterSpec[] = [
     squadIdx: 0,
     row: 1,
     col: 2,
-    // 18 + 4 = 22（队长半价4 + 叶知秋8 = 12/22，初始可再编1人成3人队）
-    protagonistBonus: { maxHp: 14, atk: 3, def: 4, res: 2, spd: 1, leadership: 4 },
+    protagonistBonus: { maxHp: 14, atk: 3, def: 4, res: 2, spd: 1 },
   },
   {
     id: 'p_unit_4',
@@ -114,7 +112,7 @@ export const DEFAULT_STARTER_HEROES: DefaultStarterSpec[] = [
     squadIdx: 0,
     row: 1,
     col: 0,
-    protagonistBonus: { maxHp: 10, mag: 4, res: 3, spd: 2, leadership: 3 },
+    protagonistBonus: { maxHp: 10, mag: 4, res: 3, spd: 2 },
   },
   {
     id: 'p_unit_5',
@@ -125,8 +123,7 @@ export const DEFAULT_STARTER_HEROES: DefaultStarterSpec[] = [
     squadIdx: 1,
     row: 1,
     col: 2,
-    // 18 + 1 = 19（队长半价4 + 林清秋8 = 12/19，初始稳编2人，升2级解锁第3人）
-    protagonistBonus: { maxHp: 12, atk: 4, def: 2, spd: 2, leadership: 1 },
+    protagonistBonus: { maxHp: 12, atk: 4, def: 2, spd: 2 },
   },
   {
     id: 'p_unit_3',
@@ -137,7 +134,7 @@ export const DEFAULT_STARTER_HEROES: DefaultStarterSpec[] = [
     squadIdx: 1,
     row: 1,
     col: 0,
-    protagonistBonus: { maxHp: 10, atk: 4, spd: 3, crit: 4, leadership: 3 },
+    protagonistBonus: { maxHp: 10, atk: 4, spd: 3, crit: 4 },
   },
   {
     id: 'p_unit_2',
@@ -147,7 +144,7 @@ export const DEFAULT_STARTER_HEROES: DefaultStarterSpec[] = [
     classId: 'oath_footman',
     squadIdx: -1,
     reunionOrder: 1,
-    protagonistBonus: { maxHp: 13, atk: 4, def: 2, spd: 2, leadership: 4 },
+    protagonistBonus: { maxHp: 13, atk: 4, def: 2, spd: 2 },
   },
   {
     id: 'p_unit_7',
@@ -157,7 +154,7 @@ export const DEFAULT_STARTER_HEROES: DefaultStarterSpec[] = [
     classId: 'hedge_mage',
     squadIdx: -1,
     reunionOrder: 2,
-    protagonistBonus: { maxHp: 10, mag: 5, res: 3, spd: 2, leadership: 3 },
+    protagonistBonus: { maxHp: 10, mag: 5, res: 3, spd: 2 },
   },
   {
     id: 'p_unit_6',
@@ -167,7 +164,7 @@ export const DEFAULT_STARTER_HEROES: DefaultStarterSpec[] = [
     classId: 'iron_vanguard',
     squadIdx: -1,
     reunionOrder: 3,
-    protagonistBonus: { maxHp: 15, atk: 3, def: 4, res: 2, leadership: 4 },
+    protagonistBonus: { maxHp: 15, atk: 3, def: 4, res: 2 },
   },
   {
     id: 'p_unit_8',
@@ -177,7 +174,7 @@ export const DEFAULT_STARTER_HEROES: DefaultStarterSpec[] = [
     classId: 'oath_footman',
     squadIdx: -1,
     reunionOrder: 4,
-    protagonistBonus: { maxHp: 13, atk: 4, def: 2, spd: 2, crit: 3, leadership: 4 },
+    protagonistBonus: { maxHp: 13, atk: 4, def: 2, spd: 2, crit: 3 },
   },
 ];
 
@@ -257,8 +254,6 @@ interface GameState {
   act: number; // Current Chapter 1..6
   gold: number;
   relicIds: string[];
-  globalLeadershipBonus: number;
-  bonusDeployCap: number;
   protagonistJoinStep: number;
 
   // Permanent Workshop Mods (independent storage across ALL future runs!)
@@ -341,7 +336,7 @@ interface GameState {
   // Fixed Chapter Step Actions
   enterCurrentChapterStep: (interludePick?: 'camp' | 'merchant') => void;
   campRestAll: () => void;
-  campTrainLeadership: () => void;
+  campTrainXp: () => void;
   buyShopOffer: (offerId: string) => void;
   leaveNonCombatNode: () => void;
   chooseShrineRelic: (relicId: string) => void;
@@ -350,6 +345,7 @@ interface GameState {
   // Squad & Roster Management (Protagonist-Only Captains + 4/5/6 Member Cap)
   createNewSquad: (leaderUnitId?: string) => void;
   disbandSquad: (squadId: string) => void;
+  renameSquad: (squadId: string, newName: string) => void;
   placeUnitInSquad: (squadId: string, unitId: string, row: GridRow, col: GridCol) => void;
   removeUnitFromSquad: (squadId: string, unitId: string) => void;
   setSquadLeader: (squadId: string, unitId: string) => void;
@@ -360,7 +356,6 @@ interface GameState {
   ) => void;
 
   // Tactical Big-Map Actions (Deploy Phase + Combat Phase + Capture)
-  toggleDeploySquad: (squadId: string) => void;
   placeDeployingSquad: (squadId: string, x: number, y: number) => void;
   confirmDeploymentStartBattle: () => void;
   selectSquad: (squadId: string | null) => void;
@@ -399,14 +394,13 @@ function createInitialRoster(
     else if (spec.squadIdx === 1) sq1Ids.push(inst.id);
   });
 
-  const squads: Squad[] = [
+  const rawSquads: Squad[] = [
     {
       id: 'psquad_1',
-      name: '铁誓第一中队',
+      name: `${units[sq0Ids[0] ?? 'p_unit_1']?.name ?? '石明月'}战团`,
       faction: 'player',
       leaderUnitId: sq0Ids[0] ?? 'p_unit_1',
       unitIds: sq0Ids,
-      maxLeadership: 22,
       mapX: 2,
       mapY: 4,
       hasMoved: false,
@@ -416,11 +410,10 @@ function createInitialRoster(
     },
     {
       id: 'psquad_2',
-      name: '破晓游骑队',
+      name: `${units[sq1Ids[0] ?? 'p_unit_5']?.name ?? '慕容雪'}战团`,
       faction: 'player',
       leaderUnitId: sq1Ids[0] ?? 'p_unit_5',
       unitIds: sq1Ids,
-      maxLeadership: 19,
       mapX: 2,
       mapY: 6,
       hasMoved: false,
@@ -430,7 +423,7 @@ function createInitialRoster(
     },
   ];
 
-  return { units, squads };
+  return { units, squads: syncSquadAutoNames(rawSquads, units) };
 }
 
 function launchBattleFromStep(
@@ -456,8 +449,7 @@ function launchBattleFromStep(
   const { map, deployedSquadPositions } = generateChapterBattle(
     step,
     st.squads,
-    st.difficulty,
-    st.bonusDeployCap ?? 0
+    st.difficulty
   );
 
   const nextSquads = st.squads.map((sq) => {
@@ -486,7 +478,7 @@ function launchBattleFromStep(
     cameraFocusTarget: firstPos ? { x: firstPos.x, y: firstPos.y, seq: Date.now() } : null,
     phaseBanner: {
       text: '战前部署 PHASE',
-      subtext: `${map.title} · 可出战 ${map.deploymentCap} 支战团`,
+      subtext: `${map.title} · 全军 ${map.playerSquadsDeployed.length} 支战团出战`,
       tone: 'deploy',
     },
   });
@@ -541,8 +533,6 @@ export const useGameStore = create<GameState>()(
       act: 1,
       gold: 130,
       relicIds: [],
-      globalLeadershipBonus: 0,
-      bonusDeployCap: 0,
       protagonistJoinStep: 0,
       permanentMods: initialPermanentMods,
       bgmVolume: 0.35,
@@ -602,8 +592,6 @@ export const useGameStore = create<GameState>()(
           act: 1,
           gold: 130,
           relicIds: ['ashen_chalice'],
-          globalLeadershipBonus: 0,
-          bonusDeployCap: 0,
           protagonistJoinStep: 0,
           units,
           squads,
@@ -874,6 +862,7 @@ export const useGameStore = create<GameState>()(
         set({
           permanentMods: nextMods,
           units: nextUnits,
+          squads: syncSquadAutoNames(st.squads, nextUnits),
           toastMessage: `角色【${override.name}】属性与资料已永久保存！`,
         });
       },
@@ -985,8 +974,7 @@ export const useGameStore = create<GameState>()(
               step.seed,
               st.relicIds,
               step.index,
-              getPlayerMaxTier(),
-              st.bonusDeployCap ?? 0
+              getPlayerMaxTier()
             );
             set({ screen: 'merchant', activeStepIndex: idx, shopOffers: offers });
           } else {
@@ -1004,8 +992,7 @@ export const useGameStore = create<GameState>()(
               step.seed,
               st.relicIds,
               step.index,
-              getPlayerMaxTier(),
-              st.bonusDeployCap ?? 0
+              getPlayerMaxTier()
             );
             set({ screen: 'merchant', activeStepIndex: idx, shopOffers: offers });
           }
@@ -1066,8 +1053,7 @@ export const useGameStore = create<GameState>()(
             currStep.seed,
             st.relicIds,
             currStep.index,
-            maxT,
-            st.bonusDeployCap ?? 0
+            maxT
           );
           set({
             units: nextUnits,
@@ -1085,27 +1071,18 @@ export const useGameStore = create<GameState>()(
         get().leaveNonCombatNode();
       },
 
-      campTrainLeadership: () => {
+      campTrainXp: () => {
         const st = get();
-        const currBonus = st.globalLeadershipBonus ?? 0;
-        const nextBonus = Math.min(MAX_GLOBAL_LEADERSHIP_BONUS, currBonus + 2);
-        const gained = nextBonus - currBonus;
         const currStep =
           st.chapterCampaign && st.activeStepIndex !== null
             ? st.chapterCampaign.steps[st.activeStepIndex]
             : null;
 
-        const msg =
-          gained > 0
-            ? `完成全军阵法演练：全局统御奖励 +${gained}（累计 +${nextBonus}/${MAX_GLOBAL_LEADERSHIP_BONUS}）！`
-            : `全局统御奖励已达上限 (+${MAX_GLOBAL_LEADERSHIP_BONUS})，改为全军获得 +100 实战演练经验！`;
-
         const nextUnits = { ...st.units };
-        if (gained === 0) {
-          for (const uid of Object.keys(nextUnits)) {
-            nextUnits[uid] = awardUnitXp(nextUnits[uid], 100, st.relicIds).unit;
-          }
+        for (const uid of Object.keys(nextUnits)) {
+          nextUnits[uid] = awardUnitXp(nextUnits[uid], 160, st.relicIds).unit;
         }
+        const msg = '完成战地特训：全军所有成员获得 +160 实战经验值！';
 
         if (currStep?.type === 'interlude_full' && !st.interludeFullCampDone) {
           let maxT: 1 | 2 | 3 = 1;
@@ -1118,12 +1095,10 @@ export const useGameStore = create<GameState>()(
             currStep.seed,
             st.relicIds,
             currStep.index,
-            maxT,
-            st.bonusDeployCap ?? 0
+            maxT
           );
           set({
             units: nextUnits,
-            globalLeadershipBonus: nextBonus,
             interludeFullCampDone: true,
             shopOffers: offers,
             screen: 'merchant',
@@ -1134,7 +1109,6 @@ export const useGameStore = create<GameState>()(
 
         set({
           units: nextUnits,
-          globalLeadershipBonus: nextBonus,
           toastMessage: msg,
         });
         get().leaveNonCombatNode();
@@ -1162,24 +1136,6 @@ export const useGameStore = create<GameState>()(
             shopOffers: nextOffers,
             relicIds: [...st.relicIds, offer.relicId],
             toastMessage: `获得遗物【${relicRegistry.get(offer.relicId)?.name ?? ''}】！`,
-          });
-        } else if (offer.kind === 'deploy_cap' && offer.deployCapAmount) {
-          set({
-            gold: st.gold - offer.price,
-            shopOffers: nextOffers,
-            bonusDeployCap: Math.min(2, (st.bonusDeployCap ?? 0) + offer.deployCapAmount),
-            toastMessage: `签署扩军军令：每场战斗额外出战名额 +${offer.deployCapAmount}！`,
-          });
-        } else if (offer.kind === 'leadership' && offer.leadershipAmount) {
-          const nextBonus = Math.min(
-            MAX_GLOBAL_LEADERSHIP_BONUS,
-            (st.globalLeadershipBonus ?? 0) + offer.leadershipAmount
-          );
-          set({
-            gold: st.gold - offer.price,
-            shopOffers: nextOffers,
-            globalLeadershipBonus: nextBonus,
-            toastMessage: `购买全局兵权敕令：全军统御奖励提升至 +${nextBonus}/${MAX_GLOBAL_LEADERSHIP_BONUS}！`,
           });
         }
       },
@@ -1245,11 +1201,7 @@ export const useGameStore = create<GameState>()(
 
         const chosenLeader = leaderUnitId
           ? st.units[leaderUnitId]
-          : [...reserveCaptains].sort(
-              (a, b) =>
-                computeUnitStats(b, st.relicIds).leadership -
-                computeUnitStats(a, st.relicIds).leadership
-            )[0];
+          : [...reserveCaptains].sort((a, b) => b.level - a.level)[0];
 
         if (!chosenLeader) {
           set({
@@ -1281,14 +1233,12 @@ export const useGameStore = create<GameState>()(
 
         const idx = st.squads.length + 1;
         const bannerColors = ['#1e3a5f', '#2c4c3b', '#4c2c52', '#5c3d1e', '#3b242c', '#1f3f4a', '#2e3c5c', '#52341c'];
-        const leaderLead = computeUnitStats(chosenLeader, st.relicIds).leadership;
         const newSquad: Squad = {
           id: `psquad_${Date.now().toString(36)}`,
           name: `${chosenLeader.name}战团`,
           faction: 'player',
           leaderUnitId: chosenLeader.id,
           unitIds: [chosenLeader.id],
-          maxLeadership: leaderLead,
           mapX: 1,
           mapY: 2,
           hasMoved: false,
@@ -1296,11 +1246,13 @@ export const useGameStore = create<GameState>()(
           morale: 100,
           bannerColor: bannerColors[(idx - 1) % bannerColors.length],
         };
+        const synced = syncSquadAutoNames([...st.squads, newSquad], nextUnits);
+        const created = synced[synced.length - 1];
         soundEngine.playSfx('click');
         set({
           units: nextUnits,
-          squads: [...st.squads, newSquad],
-          toastMessage: `已免费组建【${newSquad.name}】！队长 ${chosenLeader.name} 自动享有全局统御 +${st.globalLeadershipBonus ?? 0}。`,
+          squads: synced,
+          toastMessage: `已免费组建【${created.name}】！所有已编成战团均可自动出战。`,
         });
       },
 
@@ -1320,8 +1272,31 @@ export const useGameStore = create<GameState>()(
         }
         set({
           units: nextUnits,
-          squads: st.squads.filter((s) => s.id !== squadId),
+          squads: syncSquadAutoNames(
+            st.squads.filter((s) => s.id !== squadId),
+            nextUnits
+          ),
           toastMessage: `已解散【${target.name}】，成员已返回预备营。`,
+        });
+      },
+
+      renameSquad: (squadId, newName) => {
+        const st = get();
+        const trimmed = newName.trim();
+        const updated = st.squads.map((sq) => {
+          if (sq.id !== squadId) return sq;
+          if (!trimmed) {
+            return { ...sq, customName: false };
+          }
+          return { ...sq, name: trimmed, customName: true };
+        });
+        const synced = syncSquadAutoNames(updated, st.units);
+        const target = synced.find((s) => s.id === squadId);
+        set({
+          squads: synced,
+          toastMessage: trimmed
+            ? `战团已更名为【${target?.name ?? trimmed}】。`
+            : `已恢复自动随队长命名：【${target?.name ?? ''}】。`,
         });
       },
 
@@ -1337,15 +1312,7 @@ export const useGameStore = create<GameState>()(
           return;
         }
 
-        const check = canPlaceUnitInSquad(
-          squad,
-          unit,
-          row,
-          col,
-          st.units,
-          st.globalLeadershipBonus ?? 0,
-          st.relicIds
-        );
+        const check = canPlaceUnitInSquad(squad, unit, row, col, st.units);
         if (!check.ok) {
           set({ toastMessage: check.reason ?? '无法编入该位置' });
           return;
@@ -1370,7 +1337,7 @@ export const useGameStore = create<GameState>()(
         nextUnits[unitId] = { ...unit, row, col };
 
         let extraNotice: string | null = null;
-        const nextSquads = st.squads.map((sq) => {
+        const rawSquads = st.squads.map((sq) => {
           if (sq.id === squadId) {
             const ids = sq.unitIds.includes(unitId) ? sq.unitIds : [...sq.unitIds, unitId];
             const validLeader =
@@ -1400,25 +1367,11 @@ export const useGameStore = create<GameState>()(
           return sq;
         });
 
-        const updatedSquad = nextSquads.find((s) => s.id === squadId);
-        const leadSt = updatedSquad
-          ? getSquadLeadershipStatus(
-              updatedSquad,
-              nextUnits,
-              st.globalLeadershipBonus ?? 0,
-              st.relicIds
-            )
-          : null;
+        const nextSquads = syncSquadAutoNames(rawSquads, nextUnits);
         set({
           units: nextUnits,
           squads: nextSquads,
-          ...(leadSt && leadSt.overcap > 0
-            ? {
-                toastMessage: `警告：【${updatedSquad!.name}】统御超载 +${leadSt.overcap}，全队战斗属性暂时 -${leadSt.penaltyPct}%！`,
-              }
-            : extraNotice
-            ? { toastMessage: extraNotice }
-            : {}),
+          ...(extraNotice ? { toastMessage: extraNotice } : {}),
         });
       },
 
@@ -1434,7 +1387,7 @@ export const useGameStore = create<GameState>()(
         };
 
         let notice: string | null = null;
-        const nextSquads = st.squads.map((s) => {
+        const rawSquads = st.squads.map((s) => {
           if (s.id !== squadId) return s;
           const filtered = s.unitIds.filter((id) => id !== unitId);
           if (s.leaderUnitId === unitId) {
@@ -1458,7 +1411,7 @@ export const useGameStore = create<GameState>()(
 
         set({
           units: nextUnits,
-          squads: nextSquads,
+          squads: syncSquadAutoNames(rawSquads, nextUnits),
           ...(notice ? { toastMessage: notice } : {}),
         });
       },
@@ -1470,13 +1423,16 @@ export const useGameStore = create<GameState>()(
           set({ toastMessage: '只有★铁誓主角团成员才能担任小队队长！' });
           return;
         }
+        const rawSquads = st.squads.map((sq) =>
+          sq.id === squadId && sq.unitIds.includes(unitId)
+            ? { ...sq, leaderUnitId: unitId }
+            : sq
+        );
+        const synced = syncSquadAutoNames(rawSquads, st.units);
+        const target = synced.find((s) => s.id === squadId);
         set({
-          squads: st.squads.map((sq) =>
-            sq.id === squadId && sq.unitIds.includes(unitId)
-              ? { ...sq, leaderUnitId: unitId }
-              : sq
-          ),
-          toastMessage: `已任命 ${u.name} 为小队队长！`,
+          squads: synced,
+          toastMessage: `已任命 ${u.name} 为【${target?.name ?? '小队'}】队长！`,
         });
       },
 
@@ -1511,74 +1467,23 @@ export const useGameStore = create<GameState>()(
         const existing = st.units[unitId];
         if (!existing) return;
         const cleanName = profile.name.trim() || existing.name;
-        set({
-          units: {
-            ...st.units,
-            [unitId]: {
-              ...existing,
-              name: cleanName,
-              gender: profile.gender,
-              bio: profile.bio.trim(),
-            },
+        const nextUnits: Record<string, UnitInstance> = {
+          ...st.units,
+          [unitId]: {
+            ...existing,
+            name: cleanName,
+            gender: profile.gender,
+            bio: profile.bio.trim(),
           },
+        };
+        set({
+          units: nextUnits,
+          squads: syncSquadAutoNames(st.squads, nextUnits),
           toastMessage: `已更新 ${cleanName} 的人物资料。`,
         });
       },
 
       // -------------------- Tactical Big-Map Deployment & Combat Actions --------------------
-      toggleDeploySquad: (squadId) => {
-        const st = get();
-        if (!st.tacticalMap || st.tacticalMap.phase !== 'deploy') return;
-        const sq = st.squads.find((s) => s.id === squadId);
-        if (!sq || sq.unitIds.length === 0) {
-          set({ toastMessage: '空小队无法出战，请先在兵营配置成员。' });
-          return;
-        }
-        const deployed = st.tacticalMap.playerSquadsDeployed;
-        if (deployed.includes(squadId)) {
-          if (deployed.length <= 1) {
-            set({ toastMessage: '至少需要部署 1 支战团出战。' });
-            return;
-          }
-          const nextDeployed = deployed.filter((id) => id !== squadId);
-          set({
-            tacticalMap: { ...st.tacticalMap, playerSquadsDeployed: nextDeployed },
-            selectedSquadId: st.selectedSquadId === squadId ? nextDeployed[0] : st.selectedSquadId,
-          });
-          return;
-        }
-
-        if (deployed.length >= st.tacticalMap.deploymentCap) {
-          set({
-            toastMessage: `本战最多部署 ${st.tacticalMap.deploymentCap} 支战团（可先撤下其它战团替换）。`,
-          });
-          return;
-        }
-
-        // Find first unoccupied deployment zone tile
-        const occupied = new Set(
-          st.squads
-            .filter((s) => deployed.includes(s.id))
-            .map((s) => `${s.mapX},${s.mapY}`)
-        );
-        const freeZone =
-          st.tacticalMap.deploymentZones.find((z) => !occupied.has(`${z.x},${z.y}`)) ??
-          st.tacticalMap.deploymentZones[0];
-        if (!freeZone) return;
-
-        set({
-          squads: st.squads.map((s) =>
-            s.id === squadId ? { ...s, mapX: freeZone.x, mapY: freeZone.y } : s
-          ),
-          tacticalMap: {
-            ...st.tacticalMap,
-            playerSquadsDeployed: [...deployed, squadId],
-          },
-          selectedSquadId: squadId,
-          cameraFocusTarget: { x: freeZone.x, y: freeZone.y, seq: Date.now() },
-        });
-      },
-
       placeDeployingSquad: (squadId, x, y) => {
         const st = get();
         if (!st.tacticalMap || st.tacticalMap.phase !== 'deploy') return;
@@ -1801,7 +1706,6 @@ export const useGameStore = create<GameState>()(
           defenderSquad: defender,
           unitsById: allUnits,
           playerRelicIds: st.relicIds,
-          globalLeadershipBonus: st.globalLeadershipBonus ?? 0,
           enemyAffixes: st.tacticalMap.affixes,
           attackerTerrain: atkTerrain,
           defenderTerrain: defTerrain,
@@ -1985,13 +1889,11 @@ export const useGameStore = create<GameState>()(
       exportSaveJson: () => {
         const st = get();
         const payload = {
-          version: 2,
+          version: 3,
           runSeed: st.runSeed,
           act: st.act,
           gold: st.gold,
           relicIds: st.relicIds,
-          globalLeadershipBonus: st.globalLeadershipBonus ?? 0,
-          bonusDeployCap: st.bonusDeployCap ?? 0,
           protagonistJoinStep: st.protagonistJoinStep ?? 0,
           units: st.units,
           squads: st.squads,
@@ -2011,11 +1913,9 @@ export const useGameStore = create<GameState>()(
             act: data.act ?? 1,
             gold: data.gold ?? 130,
             relicIds: data.relicIds ?? [],
-            globalLeadershipBonus: data.globalLeadershipBonus ?? 0,
-            bonusDeployCap: data.bonusDeployCap ?? 0,
             protagonistJoinStep: data.protagonistJoinStep ?? 4,
             units: data.units,
-            squads: data.squads,
+            squads: syncSquadAutoNames(data.squads, data.units),
             chapterCampaign: data.chapterCampaign,
             tacticalMap: null,
             activeBattleResult: null,
@@ -2040,8 +1940,6 @@ export const useGameStore = create<GameState>()(
         act: state.act,
         gold: state.gold,
         relicIds: state.relicIds,
-        globalLeadershipBonus: state.globalLeadershipBonus,
-        bonusDeployCap: state.bonusDeployCap,
         protagonistJoinStep: state.protagonistJoinStep,
         units: state.units,
         squads: state.squads,
@@ -2057,6 +1955,9 @@ export const useGameStore = create<GameState>()(
           state.permanentMods = mods;
           if (!DIFFICULTY_CONFIGS[state.difficulty]) {
             state.difficulty = 'standard';
+          }
+          if (Array.isArray(state.squads) && state.units) {
+            state.squads = syncSquadAutoNames(state.squads, state.units);
           }
           soundEngine.configure({
             bgmVolume: state.bgmVolume ?? 0.35,

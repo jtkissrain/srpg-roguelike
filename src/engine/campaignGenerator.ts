@@ -39,7 +39,6 @@ export interface DifficultyConfig {
   enemyStatMult: number;
   postBattleHealPct: number;
   goldMult: number;
-  leadershipBonus: number;
   levelOffset: number;
 }
 
@@ -48,11 +47,10 @@ export const DIFFICULTY_CONFIGS: Record<DifficultyLevel, DifficultyConfig> = {
     id: 'standard',
     name: '标准战棋（推荐）',
     englishName: 'Standard',
-    description: '均衡硬朗的日式战棋体验。敌军全额战力、智能集火与分批增援，战后自动回复 20% 生命。',
+    description: '均衡硬朗的日式战棋体验。中后期多军团合围、协同增援，战后自动回复 20% 生命。',
     enemyStatMult: 1.0,
     postBattleHealPct: 20,
     goldMult: 1.0,
-    leadershipBonus: 0,
     levelOffset: 0,
   },
   hardcore: {
@@ -63,18 +61,16 @@ export const DIFFICULTY_CONFIGS: Record<DifficultyLevel, DifficultyConfig> = {
     enemyStatMult: 1.15,
     postBattleHealPct: 10,
     goldMult: 1.08,
-    leadershipBonus: 0,
     levelOffset: 1,
   },
   nightmare: {
     id: 'nightmare',
     name: '炼狱血月（极限）',
     englishName: 'Eclipse Nightmare',
-    description: '最高挑战！敌军属性 +32%、等级 +2、额外增援编队与精英双词缀，战后无自动回血（金币 +20%）。',
+    description: '最高挑战！敌军属性 +32%、等级 +2、额外敌军编队与精英双词缀，战后无自动回血（金币 +20%）。',
     enemyStatMult: 1.32,
     postBattleHealPct: 0,
     goldMult: 1.2,
-    leadershipBonus: 0,
     levelOffset: 2,
   },
 };
@@ -159,21 +155,6 @@ const CHAPTER_ARCHETYPES: Record<number, MapArchetypeId[]> = {
   5: ['frozen_ridge', 'canyon_ambush', 'highland_pass', 'siege_breach', 'marsh_causeway'],
   6: ['cathedral_courtyard', 'siege_breach', 'frozen_ridge', 'twin_forts', 'river_bridges'],
 };
-
-/**
- * 出战小队名额：
- * 第1章 3队 -> 第2章 4队 -> 第3章 5队 -> 第4章 6队 -> 第5章 7队 -> 第6章 8队
- * 剧情决战额外 +1 名额（最高 8 队，正好匹配铁誓八杰全员出战！）
- */
-export function getChapterDeploymentCap(
-  chapter: number,
-  battleType: 'skirmish' | 'elite' | 'story',
-  bonusDeployCap = 0
-): number {
-  const baseByChapter = Math.min(8, 2 + chapter);
-  const storyBonus = battleType === 'story' ? 1 : 0;
-  return Math.min(8, baseByChapter + storyBonus + bonusDeployCap);
-}
 
 /**
  * 生成固定剧情章节 9 步进度：
@@ -354,19 +335,19 @@ function applyDifficultyScalingToEnemyUnit(
   chapter: number
 ): UnitInstance {
   const cfg = DIFFICULTY_CONFIGS[difficulty];
-  // Calibrated 6-Chapter curve from automated combat simulations
+  // Stepped 6-Chapter curve: keep Ch.1 smooth, steadily intensify Ch.2-6 alongside larger enemy armies
   const chapterFactor =
     chapter === 1
       ? 0.98
       : chapter === 2
-      ? 1.0
+      ? 1.12
       : chapter === 3
-      ? 1.02
+      ? 1.16
       : chapter === 4
-      ? 1.04
+      ? 1.28
       : chapter === 5
-      ? 1.05
-      : 1.04;
+      ? 1.28
+      : 1.26;
   const mult = cfg.enemyStatMult * chapterFactor;
 
   if (Math.abs(mult - 1) < 0.01) return unit;
@@ -431,7 +412,6 @@ function buildEnemySquadFromSpec(
     faction: 'enemy',
     leaderUnitId: unitIds[0] ?? '',
     unitIds,
-    maxLeadership: 100,
     mapX: spec.mapX,
     mapY: spec.mapY,
     homeX: spec.mapX,
@@ -501,7 +481,6 @@ function buildEncounterFromCustomStage(
   battleType: 'skirmish' | 'elite' | 'story',
   playerSquads: Squad[],
   difficulty: DifficultyLevel,
-  bonusDeployCap: number,
   affixes: EliteAffixId[] = []
 ): { map: TacticalMapState; deployedSquadPositions: Record<string, { x: number; y: number }> } {
   const tiles: MapTile[][] = [];
@@ -539,8 +518,10 @@ function buildEncounterFromCustomStage(
       }
     }
   }
-  for (let x = 1; x <= Math.min(5, stage.width - 2) && deploymentZones.length < 10; x++) {
-    for (let y = 1; y < stage.height - 1 && deploymentZones.length < 10; y++) {
+  const eligiblePlayerSquads = playerSquads.filter((s) => s.unitIds.length > 0);
+  const minZones = Math.max(10, eligiblePlayerSquads.length + 2);
+  for (let x = 1; x <= Math.min(6, stage.width - 2) && deploymentZones.length < minZones; x++) {
+    for (let y = 1; y < stage.height - 1 && deploymentZones.length < minZones; y++) {
       const t = tiles[y][x].terrain;
       if (t === 'water' || t === 'mountain') continue;
       const key = `${x},${y}`;
@@ -569,18 +550,9 @@ function buildEncounterFromCustomStage(
     Object.assign(enemyUnits, built.units);
   });
 
-  const deploymentCap = Math.min(
-    8,
-    Math.max(
-      stage.deploymentCap ?? 0,
-      getChapterDeploymentCap(chapter, battleType, bonusDeployCap)
-    )
-  );
-
-  // Auto-deploy up to deploymentCap valid non-empty player squads into deploymentZones
+  // Deploy ALL eligible player squads automatically (no artificial deployment cap!)
   const deployedSquadPositions: Record<string, { x: number; y: number }> = {};
-  const eligiblePlayerSquads = playerSquads.filter((s) => s.unitIds.length > 0);
-  const initialDeployed = eligiblePlayerSquads.slice(0, deploymentCap);
+  const initialDeployed = eligiblePlayerSquads;
   initialDeployed.forEach((sq, i) => {
     const sp = deploymentZones[i % deploymentZones.length] ?? { x: 1, y: 2 + i };
     deployedSquadPositions[sq.id] = { x: sp.x, y: sp.y };
@@ -591,23 +563,35 @@ function buildEncounterFromCustomStage(
     triggered: false,
   }));
 
-  // If elite battle has 'reinforcement' affix, add a turn-3 flank reinforcement wave!
-  if (affixes.includes('reinforcement') && reinforcements.length === 0 && enemySquads.length > 0) {
+  // Add flank reinforcement wave on Ch.2+ Elite templates or when 'reinforcement' affix is active!
+  if ((affixes.includes('reinforcement') || (battleType === 'elite' && chapter >= 2)) && reinforcements.length === 0 && enemySquads.length > 0) {
     const templateSpec = stage.enemies[Math.min(1, stage.enemies.length - 1)];
+    const templateSpec2 = stage.enemies[Math.min(2, stage.enemies.length - 1)];
+    const waveEnemies: CustomStageEnemySpec[] = [
+      {
+        ...templateSpec,
+        squadName: '东翼驰援突击队',
+        isBoss: false,
+        aiRole: 'flank',
+        mapX: stage.width - 2,
+        mapY: Math.max(2, Math.floor(stage.height * 0.3)),
+      },
+    ];
+    if (chapter >= 3 || affixes.includes('reinforcement')) {
+      waveEnemies.push({
+        ...templateSpec2,
+        squadName: '南翼驰援重兵营',
+        isBoss: false,
+        aiRole: 'aggressive',
+        mapX: stage.width - 2,
+        mapY: Math.min(stage.height - 3, Math.floor(stage.height * 0.72)),
+      });
+    }
     reinforcements.push({
       turn: 3,
-      announcement: '精英词缀【后备增援】触发：敌军增援小队杀入战场！',
+      announcement: '敌军精锐增援部队从侧翼驿道杀入战场！',
       triggered: false,
-      enemies: [
-        {
-          ...templateSpec,
-          squadName: '精英增援突击队',
-          isBoss: false,
-          aiRole: 'flank',
-          mapX: stage.width - 2,
-          mapY: Math.floor(stage.height / 2),
-        },
-      ],
+      enemies: waveEnemies,
     });
   }
 
@@ -628,7 +612,6 @@ function buildEncounterFromCustomStage(
       objective: stage.objective,
       surviveTurnsTarget: stage.surviveTurnsTarget,
       bossSquadId,
-      deploymentCap,
       deploymentZones,
       affixes,
       reinforcements,
@@ -636,7 +619,7 @@ function buildEncounterFromCustomStage(
       enemyUnits,
       playerSquadsDeployed: initialDeployed.map((s) => s.id),
       battleLog: [
-        `战前部署：${stage.title}（可出战 ${deploymentCap} 支战团 · 调整阵位后点击「全军出击」）`,
+        `战前部署：${stage.title}（全军 ${initialDeployed.length} 支战团出战 · 调整阵位后点击「全军出击」）`,
       ],
       isCustomStage: true,
       customRewardGold: stage.rewardGold,
@@ -647,13 +630,12 @@ function buildEncounterFromCustomStage(
 
 /**
  * Big-Map Procedural Battlefield Generator (10 Distinct Archetypes!)
- * Skirmish: 16x12 (3-5 enemy squads) | Elite: 20x14 (5-7 enemy squads + affixes)
+ * Ch.1: 3-5 squads | Ch.2-6: 5-11 squads + structured squad comps + multi-wave reinforcements
  */
 export function generateChapterBattle(
   step: ChapterStep,
   playerSquads: Squad[],
-  difficulty: DifficultyLevel = 'standard',
-  bonusDeployCap = 0
+  difficulty: DifficultyLevel = 'standard'
 ): { map: TacticalMapState; deployedSquadPositions: Record<string, { x: number; y: number }> } {
   const chapter = step.chapter;
   const battleType: 'skirmish' | 'elite' | 'story' =
@@ -672,7 +654,6 @@ export function generateChapterBattle(
         battleType,
         playerSquads,
         difficulty,
-        bonusDeployCap,
         affixes
       );
     }
@@ -817,15 +798,22 @@ export function generateChapterBattle(
     }
   }
 
-  // Player Deployment Zones (West edge, x=1..3)
+  // Player Deployment Zones (West edge, x=1..4, enough slots for all player squads!)
+  const eligiblePlayerSquads = playerSquads.filter((s) => s.unitIds.length > 0);
+  const minZones = Math.max(10, eligiblePlayerSquads.length + 2);
   const deploymentZones: Array<{ x: number; y: number }> = [];
-  for (let x = 1; x <= 3 && deploymentZones.length < 10; x++) {
-    for (let y = 2; y < height - 2 && deploymentZones.length < 10; y++) {
+  const usedZone = new Set<string>();
+  for (let x = 1; x <= 4 && deploymentZones.length < minZones; x++) {
+    for (let y = 1; y < height - 1 && deploymentZones.length < minZones; y++) {
       const t = tiles[y][x].terrain;
       if (t === 'water' || t === 'mountain') continue;
-      if ((x + y) % 2 === 0 || deploymentZones.length < 8) {
-        deploymentZones.push({ x, y });
-        tiles[y][x].isDeploymentZone = true;
+      if ((x + y) % 2 === 0 || deploymentZones.length < minZones) {
+        const key = `${x},${y}`;
+        if (!usedZone.has(key)) {
+          usedZone.add(key);
+          deploymentZones.push({ x, y });
+          tiles[y][x].isDeploymentZone = true;
+        }
       }
     }
   }
@@ -850,14 +838,14 @@ export function generateChapterBattle(
     chapter === 1
       ? Math.min(7, 1 + Math.floor(step.index * 0.75))
       : chapter === 2
-      ? Math.min(14, 7 + Math.floor(step.index * 0.85))
+      ? Math.min(15, 8 + Math.floor(step.index * 0.85))
       : chapter === 3
-      ? Math.min(19, 13 + Math.floor(step.index * 0.8))
+      ? Math.min(19, 14 + Math.floor(step.index * 0.8))
       : chapter === 4
-      ? Math.min(11, 2 + Math.floor(step.index * 1.1))
+      ? Math.min(14, 5 + Math.floor(step.index * 1.1))
       : chapter === 5
-      ? Math.min(19, 11 + Math.floor(step.index * 1.0))
-      : Math.min(15, 4 + Math.floor(step.index * 1.3));
+      ? Math.min(19, 12 + Math.floor(step.index * 1.0))
+      : Math.min(16, 6 + Math.floor(step.index * 1.2));
   const enemyLevel = Math.max(1, Math.min(20, baseLevel + cfg.levelOffset));
 
   const allClasses = classRegistry.getAll();
@@ -871,7 +859,11 @@ export function generateChapterBattle(
     const shared = preferred.filter((c) => !c.enemyOnly);
     return { exclusive, shared, all: preferred };
   };
+  const vanguardPools = buildPool(['vanguard']);
+  const strikerCavPools = buildPool(['striker', 'cavalry']);
   const frontPools = buildPool(['vanguard', 'striker', 'cavalry']);
+  const dpsBackPools = buildPool(['ranged', 'arcane']);
+  const supportPools = buildPool(['support']);
   const backPools = buildPool(['ranged', 'arcane', 'support']);
   const pickFromPool = (pools: ReturnType<typeof buildPool>): ClassDef => {
     if (pools.exclusive.length > 0 && (pools.shared.length === 0 || rng.chance(72))) {
@@ -881,12 +873,29 @@ export function generateChapterBattle(
     return rng.pick(pools.all.length > 0 ? pools.all : allClasses);
   };
 
-  // Multi-Squad Enemy Counts (3-5 skirmish, 5-7 elite + nightmare bonus)
+  // Multi-Squad Enemy Counts — Primary Mid-to-Late Game Difficulty Lever!
+  // Ch.1 stays smooth (3-4 skirmish / 5 elite); Ch.2-6 scale into sweeping multi-squad battles!
   const nightmareBonus = difficulty === 'nightmare' ? 1 : 0;
+  const skirmishByChapter: Record<number, number> = {
+    1: step.index === 0 ? 3 : 4,
+    2: 5,
+    3: 6,
+    4: 7,
+    5: 8,
+    6: 9,
+  };
+  const eliteByChapter: Record<number, number> = {
+    1: 5,
+    2: 7,
+    3: 8,
+    4: 9,
+    5: 10,
+    6: 11,
+  };
   const squadCount =
     (battleType === 'elite'
-      ? Math.min(7, 4 + Math.ceil(chapter * 0.5))
-      : Math.min(5, 2 + Math.ceil(chapter * 0.55))) + nightmareBonus;
+      ? eliteByChapter[chapter] ?? 9
+      : skirmishByChapter[chapter] ?? 7) + nightmareBonus;
 
   // Synchronized Squad Size Cap (2-4 in Ch.1 -> 4-5 in Ch.3-4 -> 5-6 in Ch.5-6)
   const unitCountForSquad = (sIdx: number): number => {
@@ -894,10 +903,10 @@ export function generateChapterBattle(
       if (step.index === 0) return sIdx === 0 ? 3 : 2;
       return Math.min(4, (battleType === 'elite' ? 3 : 2) + (sIdx < 2 ? 1 : 0));
     }
-    if (chapter === 2) return Math.min(4, 3 + (sIdx < 2 || battleType === 'elite' ? 1 : 0));
-    if (chapter === 3) return Math.min(5, 4 + (battleType === 'elite' && sIdx === 0 ? 1 : 0));
-    if (chapter === 4) return Math.min(5, 4 + (sIdx < 2 || battleType === 'elite' ? 1 : 0));
-    return Math.min(6, 5 + (battleType === 'elite' || sIdx === 0 ? 1 : 0));
+    if (chapter === 2) return Math.min(4, 3 + (sIdx < 3 || battleType === 'elite' ? 1 : 0));
+    if (chapter === 3) return Math.min(5, 4 + (battleType === 'elite' || sIdx < 2 ? 1 : 0));
+    if (chapter === 4) return Math.min(5, 4 + (sIdx < 4 || battleType === 'elite' ? 1 : 0));
+    return Math.min(6, 5 + (battleType === 'elite' || sIdx < 3 ? 1 : 0));
   };
 
   const enemySquads: Squad[] = [];
@@ -911,8 +920,10 @@ export function generateChapterBattle(
     '荒原狙杀连',
     '铁冠处刑营',
     '深渊重骑团',
+    '猩红禁卫营',
+    '永夜伏击队',
   ];
-  const aiRoles: SquadAiRole[] = ['guard', 'aggressive', 'flank', 'aggressive', 'guard', 'flank', 'aggressive'];
+  const aiRoles: SquadAiRole[] = ['guard', 'aggressive', 'flank', 'aggressive', 'guard', 'flank', 'aggressive', 'flank', 'guard'];
 
   for (let s = 0; s < squadCount; s++) {
     const count = unitCountForSquad(s);
@@ -920,7 +931,8 @@ export function generateChapterBattle(
     const usedCells = new Set<string>();
 
     const placeSlot = (preferredCols: GridCol[], pools: ReturnType<typeof buildPool>) => {
-      const cls = pickFromPool(pools);
+      const effectivePool = pools.all.length > 0 ? pools : frontPools;
+      const cls = pickFromPool(effectivePool);
       const raw = createUnitInstance(cls.id, enemyLevel, {
         faction: 'enemy',
         seedIndex: rng.int(1, 300) + s * 13,
@@ -943,13 +955,31 @@ export function generateChapterBattle(
 
     const frontNum = Math.ceil(count / 2);
     const backNum = count - frontNum;
-    for (let f = 0; f < frontNum; f++) placeSlot([2, 1], frontPools);
-    for (let b = 0; b < backNum; b++) placeSlot([0, 1], backPools);
+    // Structured Enemy Squads from Ch.2+: guaranteed vanguard tank + striker/cavalry + healer/support + ranged/mage!
+    if (chapter >= 2 && count >= 3) {
+      placeSlot([2, 1], vanguardPools.all.length > 0 ? vanguardPools : frontPools);
+      for (let f = 1; f < frontNum; f++) {
+        placeSlot([2, 1], f === 1 && strikerCavPools.all.length > 0 ? strikerCavPools : frontPools);
+      }
+      if (backNum >= 2 && supportPools.all.length > 0) {
+        placeSlot([0, 1], supportPools);
+        for (let b = 1; b < backNum; b++) {
+          placeSlot([0, 1], dpsBackPools.all.length > 0 ? dpsBackPools : backPools);
+        }
+      } else {
+        for (let b = 0; b < backNum; b++) {
+          placeSlot([0, 1], backPools);
+        }
+      }
+    } else {
+      for (let f = 0; f < frontNum; f++) placeSlot([2, 1], frontPools);
+      for (let b = 0; b < backNum; b++) placeSlot([0, 1], backPools);
+    }
 
     let ex = width - 2;
     let ey = Math.floor(height / 2);
-    for (let tries = 0; tries < 60; tries++) {
-      const cx = rng.int(Math.floor(width * 0.48), width - 2);
+    for (let tries = 0; tries < 80; tries++) {
+      const cx = rng.int(Math.floor(width * 0.44), width - 2);
       const cy = rng.int(1, height - 2);
       const t = tiles[cy][cx].terrain;
       if (t !== 'water' && t !== 'mountain' && !occupiedEnemyPos.has(`${cx},${cy}`)) {
@@ -966,7 +996,6 @@ export function generateChapterBattle(
       faction: 'enemy',
       leaderUnitId: sqUnits[0]?.id ?? '',
       unitIds: sqUnits.map((u) => u.id),
-      maxLeadership: 100,
       mapX: ex,
       mapY: ey,
       homeX: ex,
@@ -979,37 +1008,77 @@ export function generateChapterBattle(
     });
   }
 
-  // Optional Elite Reinforcement Wave if 'reinforcement' affix rolled
+  // Mid-to-Late Game Tactical Reinforcements (Ch.2+ Elites & late Skirmishes, plus Elite 'reinforcement' affix)
   const reinforcements: ReinforcementWave[] = [];
-  if (affixes.includes('reinforcement') && enemySquads.length > 0) {
-    const sampleSq = enemySquads[enemySquads.length - 1];
-    reinforcements.push({
-      turn: 3,
-      announcement: '精英词缀【后备增援】触发：敌军增援部队从东侧驿道驰援！',
-      triggered: false,
-      enemies: [
-        {
-          squadName: '精英增援突击营',
-          aiRole: 'flank',
-          mapX: width - 2,
-          mapY: roadY1,
-          units: sampleSq.unitIds.map((uid) => {
-            const u = enemyUnits[uid];
-            return {
-              classId: u.classId,
-              level: enemyLevel,
-              row: (u.row ?? 1) as GridRow,
-              col: (u.col ?? 2) as GridCol,
-            };
-          }),
-        },
-      ],
-    });
+  const makeReinfFromSquad = (
+    srcSquad: Squad,
+    squadName: string,
+    aiRole: SquadAiRole,
+    mapX: number,
+    mapY: number
+  ): CustomStageEnemySpec => ({
+    squadName,
+    aiRole,
+    mapX,
+    mapY,
+    units: srcSquad.unitIds.map((uid) => {
+      const u = enemyUnits[uid];
+      return {
+        classId: u.classId,
+        level: enemyLevel,
+        row: (u.row ?? 1) as GridRow,
+        col: (u.col ?? 2) as GridCol,
+      };
+    }),
+  });
+
+  if (enemySquads.length > 0) {
+    const sampleA = enemySquads[enemySquads.length - 1];
+    const sampleB = enemySquads[Math.max(0, enemySquads.length - 2)];
+    if (battleType === 'elite' && chapter >= 2) {
+      const wave1Enemies: CustomStageEnemySpec[] = [
+        makeReinfFromSquad(sampleA, '东翼驰援突击营', 'flank', width - 2, roadY1),
+      ];
+      if (chapter >= 3 || affixes.includes('reinforcement')) {
+        wave1Enemies.push(
+          makeReinfFromSquad(sampleB, '南翼驰援重兵营', 'aggressive', width - 2, roadY2)
+        );
+      }
+      reinforcements.push({
+        turn: 3,
+        announcement: '敌军预备队从东侧驿道驰援合围！',
+        triggered: false,
+        enemies: wave1Enemies,
+      });
+      if (chapter >= 5) {
+        reinforcements.push({
+          turn: 5,
+          announcement: '第二波血月精锐增援杀入战场！',
+          triggered: false,
+          enemies: [
+            makeReinfFromSquad(sampleA, '二波增援铁骑团', 'flank', width - 2, Math.floor(height / 2)),
+          ],
+        });
+      }
+    } else if (affixes.includes('reinforcement')) {
+      reinforcements.push({
+        turn: 3,
+        announcement: '精英词缀【后备增援】触发：敌军增援部队从东侧驿道驰援！',
+        triggered: false,
+        enemies: [makeReinfFromSquad(sampleA, '精英增援突击营', 'flank', width - 2, roadY1)],
+      });
+    } else if (battleType === 'skirmish' && chapter >= 2 && step.index >= 5) {
+      reinforcements.push({
+        turn: 3,
+        announcement: '敌军巡逻援兵闻讯从东道赶来增援！',
+        triggered: false,
+        enemies: [makeReinfFromSquad(sampleA, '东道驰援巡逻队', 'flank', width - 2, roadY1)],
+      });
+    }
   }
 
-  const deploymentCap = getChapterDeploymentCap(chapter, battleType, bonusDeployCap);
-  const eligiblePlayerSquads = playerSquads.filter((s) => s.unitIds.length > 0);
-  const initialDeployed = eligiblePlayerSquads.slice(0, deploymentCap);
+  // Deploy ALL eligible non-empty player squads automatically
+  const initialDeployed = eligiblePlayerSquads;
   const deployedSquadPositions: Record<string, { x: number; y: number }> = {};
   initialDeployed.forEach((sq, i) => {
     const sp = deploymentZones[i % deploymentZones.length] ?? { x: 1, y: 2 + i };
@@ -1035,7 +1104,6 @@ export function generateChapterBattle(
       turn: 1,
       phase: 'deploy',
       objective: 'rout',
-      deploymentCap,
       deploymentZones,
       affixes,
       reinforcements,
@@ -1043,7 +1111,7 @@ export function generateChapterBattle(
       enemyUnits,
       playerSquadsDeployed: initialDeployed.map((s) => s.id),
       battleLog: [
-        `战前部署：${step.title}（${cfg.name} · 出战名额 ${deploymentCap} 队）`,
+        `战前部署：${step.title}（${cfg.name} · 全军 ${initialDeployed.length} 队出战 · 敌军 ${enemySquads.length} 队${reinforcements.length > 0 ? ' + 增援' : ''}）`,
       ],
       isCustomStage: false,
     },
@@ -1198,8 +1266,7 @@ export function generateShopOffers(
   seed: number,
   ownedRelicIds: readonly string[],
   stepIndex = 2,
-  playerMaxTier: 1 | 2 | 3 = 1,
-  bonusDeployCap = 0
+  playerMaxTier: 1 | 2 | 3 = 1
 ): ShopOffer[] {
   const rng = new SeededRNG(seed + 888);
   const offers: ShopOffer[] = [];
@@ -1254,7 +1321,8 @@ export function generateShopOffers(
     });
   });
 
-  const relicIdsPicked = pickWeightedRelicIds(rng, chapter, false, ownedRelicIds, 2);
+  // 3 Relic offers (replacing legacy leadership/deploy_cap slot with an extra Relic!)
+  const relicIdsPicked = pickWeightedRelicIds(rng, chapter, stepIndex >= 7, ownedRelicIds, 3);
   relicIdsPicked.forEach((rId, idx) => {
     const relic = relicRegistry.get(rId);
     if (!relic) return;
@@ -1266,25 +1334,6 @@ export function generateShopOffers(
       relicId: relic.id,
     });
   });
-
-  // Offer either +1 Deployment Cap commission (Ch.2+ if not maxed) or +2 Global Leadership scroll!
-  if (chapter >= 2 && bonusDeployCap < 2 && stepIndex >= 7) {
-    offers.push({
-      id: 'shop_deploy_cap',
-      kind: 'deploy_cap',
-      price: 120 + (chapter - 2) * 20,
-      purchased: false,
-      deployCapAmount: 1,
-    });
-  } else {
-    offers.push({
-      id: 'shop_leadership',
-      kind: 'leadership',
-      price: 75 + (chapter - 1) * 12,
-      purchased: false,
-      leadershipAmount: 2,
-    });
-  }
 
   return offers;
 }

@@ -31,6 +31,9 @@ Thumbs.db
 *.sln
 *.sw?
 
+# Local-only Data Workshop (never uploaded to GitHub!)
+src/local-workshop/
+
 # Explicitly preserve all game assets (portraits, backgrounds, tiles, audio) under public/
 !public/
 !public/**

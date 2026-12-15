@@ -20,6 +20,33 @@ const perAppTextureCache = new WeakMap<Application, Map<string, Texture>>();
 
 const previewUrlCache = new Map<string, string>();
 const assetStatusMap = new Map<string, AssetLoadStatus>();
+const portraitVersionMap = new Map<string, number>();
+
+function appendCacheBuster(path: string, version?: number): string {
+  if (!version) return path;
+  return `${path}${path.includes('?') ? '&' : '?'}v=${version}`;
+}
+
+/**
+ * Clears cached images & preview URLs for a portrait after local disk upload/delete
+ * so both React <img> elements and PixiJS canvases hot-reload the updated PNG immediately!
+ */
+export function invalidatePortraitCache(
+  classId: string,
+  faction: Faction,
+  variant?: 'idle' | 'attack'
+): void {
+  const variants: Array<'idle' | 'attack'> = variant ? [variant] : ['idle', 'attack'];
+  const stamp = Date.now();
+  for (const v of variants) {
+    const key = `portrait:${faction}:${classId}:${v}`;
+    rawSourceCache.delete(key);
+    pendingRawLoads.delete(key);
+    previewUrlCache.delete(key);
+    assetStatusMap.delete(key);
+    portraitVersionMap.set(key, stamp);
+  }
+}
 
 function getAppTextureMap(app: Application): Map<string, Texture> {
   let map = perAppTextureCache.get(app);
@@ -708,11 +735,13 @@ async function loadPortraitRawSource(
         : cls.portraitIdle;
 
     if (targetPath) {
-      const img = await loadHtmlImage(targetPath);
+      const ver = portraitVersionMap.get(key);
+      const versionedPath = appendCacheBuster(targetPath, ver);
+      const img = await loadHtmlImage(versionedPath);
       if (img) {
         rawSourceCache.set(key, img);
         assetStatusMap.set(key, 'loaded');
-        previewUrlCache.set(key, targetPath);
+        previewUrlCache.set(key, versionedPath);
         return { source: img, isFallback: false };
       }
     }

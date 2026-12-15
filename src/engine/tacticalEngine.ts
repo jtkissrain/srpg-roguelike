@@ -196,12 +196,33 @@ export function computeEnemyAiAction(
   const homeX = enemySquad.homeX ?? enemySquad.mapX;
   const homeY = enemySquad.homeY ?? enemySquad.mapY;
 
+  // Coordinated Assist: if any nearby friendly squad (within 4 tiles) is damaged or engaged (player <= 4 tiles away),
+  // guard squads wake up and reinforce instead of standing idle!
+  let allyNeedsAssist = false;
+  if (role === 'guard') {
+    for (const ally of map.enemySquads) {
+      if (ally.id === enemySquad.id) continue;
+      const allyHp = getSquadHpSummary(ally, allUnitsById);
+      if (allyHp.aliveCount === 0) continue;
+      if (manhattan(enemySquad.mapX, enemySquad.mapY, ally.mapX, ally.mapY) > 4) continue;
+      if (allyHp.pct < 88) {
+        allyNeedsAssist = true;
+        break;
+      }
+      if (alivePlayers.some((ps) => manhattan(ally.mapX, ally.mapY, ps.mapX, ps.mapY) <= 4)) {
+        allyNeedsAssist = true;
+        break;
+      }
+    }
+  }
+  const guardLeash = allyNeedsAssist ? 4 : 2;
+
   let bestAttackScore = -Infinity;
   let bestAction: EnemyAiAction | null = null;
 
   for (const tile of reachable.values()) {
-    // Boss & Guard units won't abandon their stronghold/fort unless staying within 2 tiles of post
-    if ((role === 'boss' || role === 'guard') && manhattan(tile.x, tile.y, homeX, homeY) > (role === 'boss' ? 1 : 2)) {
+    // Boss holds its throne (<=1 tile); Guard defends post (<=2 tiles, or <=4 tiles when assisting nearby allies!)
+    if ((role === 'boss' || role === 'guard') && manhattan(tile.x, tile.y, homeX, homeY) > (role === 'boss' ? 1 : guardLeash)) {
       continue;
     }
 
@@ -255,7 +276,7 @@ export function computeEnemyAiAction(
       attackTargetSquadId: null,
     };
   }
-  if (role === 'guard' && closestDist > 5) {
+  if (role === 'guard' && !allyNeedsAssist && closestDist > 6) {
     return {
       enemySquadId: enemySquad.id,
       moveToX: enemySquad.mapX,
@@ -285,7 +306,7 @@ export function computeEnemyAiAction(
   let bestMoveScore = -Infinity;
 
   for (const tile of reachable.values()) {
-    if (role === 'guard' && manhattan(tile.x, tile.y, homeX, homeY) > 3) continue;
+    if (role === 'guard' && manhattan(tile.x, tile.y, homeX, homeY) > (allyNeedsAssist ? 5 : 3)) continue;
     const d = manhattan(tile.x, tile.y, targetPlayer.mapX, targetPlayer.mapY);
     const terrain = terrainRegistry.get(map.tiles[tile.y][tile.x].terrain);
     const score =

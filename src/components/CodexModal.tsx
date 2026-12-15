@@ -8,6 +8,7 @@ import {
 import { getAssetLoadStatus, getPortraitDataUrlSync } from '../pixi/textureLoader';
 import { describeEffectPrimitive } from './UnitDetailModal';
 import { useGameStore } from '../store/gameStore';
+import { isLocalWorkshopAvailable } from '../workshopBridge';
 
 export const CodexModal: React.FC = () => {
   const setShowCodex = useGameStore((s) => s.setShowCodex);
@@ -132,7 +133,7 @@ export const CodexModal: React.FC = () => {
                         </span>
                       </div>
                       <div className="text-[#a8997e] font-display text-[11px]">
-                        id: {cls.id} · T{cls.tier} · 统御 {cls.leadershipCost} · AP {cls.baseStats.ap} / PP{' '}
+                        id: {cls.id} · T{cls.tier} · 移动 {cls.moveRange}格 · AP {cls.baseStats.ap} / PP{' '}
                         {cls.baseStats.pp}
                       </div>
                       <p className="text-[#c8baa0] line-clamp-2">{cls.description}</p>
@@ -208,16 +209,18 @@ export const CodexModal: React.FC = () => {
                     <Layers className="w-4 h-4" />
                     <span>关卡生成模式：程序化生成 + 可选自定义关卡注册表</span>
                   </div>
-                  <button
-                    onClick={() => {
-                      setShowCodex(false);
-                      setShowStageEditor(true);
-                    }}
-                    className="btn-gold px-3 py-1.5 rounded text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <MapIcon className="w-3.5 h-3.5" />
-                    <span>打开可视化关卡编辑器</span>
-                  </button>
+                  {isLocalWorkshopAvailable && (
+                    <button
+                      onClick={() => {
+                        setShowCodex(false);
+                        setShowStageEditor(true);
+                      }}
+                      className="btn-gold px-3 py-1.5 rounded text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <MapIcon className="w-3.5 h-3.5" />
+                      <span>打开本地数据工坊</span>
+                    </button>
+                  )}
                 </div>
                 <p className="text-xs text-[#c7b99e] leading-relaxed">
                   所有肉鸽战役节点默认由 <code className="text-[#fbbf24]">generateTacticalEncounter</code>{' '}

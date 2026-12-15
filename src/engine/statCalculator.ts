@@ -101,11 +101,6 @@ export function computeUnitStats(
   const cls = classRegistry.getOrThrow(unit.classId);
   const lvlBonus = Math.max(0, unit.level - 1);
 
-  const baseLeadership =
-    cls.baseStats.leadership ?? (cls.tier === 1 ? 18 : cls.tier === 2 ? 30 : 42);
-  const growthLeadership =
-    cls.growth.leadership ?? (cls.tier === 1 ? 0.5 : cls.tier === 2 ? 0.52 : 0.55);
-
   const stats: BaseStats = {
     maxHp: Math.round(cls.baseStats.maxHp + cls.growth.maxHp * lvlBonus),
     atk: Math.round(cls.baseStats.atk + cls.growth.atk * lvlBonus),
@@ -113,7 +108,6 @@ export function computeUnitStats(
     def: Math.round(cls.baseStats.def + cls.growth.def * lvlBonus),
     res: Math.round(cls.baseStats.res + cls.growth.res * lvlBonus),
     spd: Math.round(cls.baseStats.spd + cls.growth.spd * lvlBonus),
-    leadership: Math.round(baseLeadership + growthLeadership * lvlBonus),
     crit: cls.baseStats.crit,
     acc: cls.baseStats.acc,
     eva: cls.baseStats.eva,

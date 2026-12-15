@@ -24,14 +24,13 @@ import {
   CHAPTER_METADATA,
   DIFFICULTY_CONFIGS,
   ELITE_AFFIX_METADATA,
-  getChapterDeploymentCap,
   TOTAL_CAMPAIGN_ACTS,
 } from '../engine/campaignGenerator';
-import { MAX_GLOBAL_LEADERSHIP_BONUS } from '../engine/rosterManager';
 import { relicRegistry } from '../engine/registries';
 import { CHAPTER_STORY_SCRIPTS } from '../data/story/campaignStory';
 import { getPortraitDataUrlSync } from '../pixi/textureLoader';
 import { useGameStore } from '../store/gameStore';
+import { isLocalWorkshopAvailable } from '../workshopBridge';
 import { RELIC_RARITY_STYLES } from './relicStyles';
 
 const STEP_META: Record<
@@ -81,8 +80,6 @@ export const CampaignMapView: React.FC = () => {
   const difficulty = useGameStore((s) => s.difficulty);
   const audioMuted = useGameStore((s) => s.audioMuted);
   const gold = useGameStore((s) => s.gold);
-  const globalLeadershipBonus = useGameStore((s) => s.globalLeadershipBonus ?? 0);
-  const bonusDeployCap = useGameStore((s) => s.bonusDeployCap ?? 0);
   const relicIds = useGameStore((s) => s.relicIds);
   const squads = useGameStore((s) => s.squads);
   const units = useGameStore((s) => s.units);
@@ -101,17 +98,7 @@ export const CampaignMapView: React.FC = () => {
 
   const activeStep = chapterCampaign.steps[chapterCampaign.currentStepIndex];
   const protagonists = Object.values(units).filter((u) => u.isProtagonist);
-  const battleTypeForCap =
-    activeStep?.type === 'story_battle'
-      ? 'story'
-      : activeStep?.type === 'elite'
-      ? 'elite'
-      : 'skirmish';
-  const nextDeployCap = getChapterDeploymentCap(
-    chapterCampaign.chapter,
-    battleTypeForCap,
-    bonusDeployCap
-  );
+  const activeSquadCount = squads.filter((s) => s.unitIds.length > 0).length;
 
   return (
     <div className="h-full w-full flex flex-col bg-[#0c0a09]">
@@ -160,12 +147,6 @@ export const CampaignMapView: React.FC = () => {
 
         {/* Right Controls */}
         <div className="flex items-center gap-2">
-          <div
-            className="hidden lg:flex panel-stone px-2.5 py-2 rounded items-center gap-1.5 text-xs font-semibold text-[#38bdf8]"
-            title="全局统御奖励（上限 +10）"
-          >
-            <span>全局统御 +{globalLeadershipBonus}/{MAX_GLOBAL_LEADERSHIP_BONUS}</span>
-          </div>
           <div className="panel-stone px-3 py-2 rounded flex items-center gap-1.5 text-sm font-bold text-[#fbbf24]">
             <Coins className="w-4 h-4" />
             <span>{gold} G</span>
@@ -201,13 +182,15 @@ export const CampaignMapView: React.FC = () => {
               <Volume2 className="w-4 h-4 text-[#d4af37]" />
             )}
           </button>
-          <button
-            onClick={() => setShowStageEditor(true)}
-            className="btn-iron px-2.5 py-2 rounded text-xs font-semibold flex items-center gap-1 cursor-pointer"
-          >
-            <MapIcon className="w-3.5 h-3.5 text-[#d4af37]" />
-            <span>工坊</span>
-          </button>
+          {isLocalWorkshopAvailable && (
+            <button
+              onClick={() => setShowStageEditor(true)}
+              className="btn-iron px-2.5 py-2 rounded text-xs font-semibold flex items-center gap-1 cursor-pointer"
+            >
+              <MapIcon className="w-3.5 h-3.5 text-[#d4af37]" />
+              <span>工坊</span>
+            </button>
+          )}
           <button
             onClick={() => setShowCodex(true)}
             className="btn-iron px-2.5 py-2 rounded text-xs font-semibold flex items-center gap-1 cursor-pointer"
@@ -333,7 +316,7 @@ export const CampaignMapView: React.FC = () => {
                     activeStep.type === 'elite' ||
                     activeStep.type === 'story_battle') && (
                     <span className="px-2 py-0.5 rounded bg-[#162d47] border border-[#60a5fa]/50 text-xs text-[#93c5fd] font-semibold">
-                      可出战名额：{nextDeployCap} 支战团
+                      全军出战：{activeSquadCount} 支战团
                     </span>
                   )}
                 </div>
@@ -369,7 +352,7 @@ export const CampaignMapView: React.FC = () => {
                     >
                       <span className="flex items-center gap-2">
                         <Flame className="w-4 h-4" />
-                        前往篝火营地（回血 / 全局统御+2）
+                        前往篝火营地（全军回血 / 特训 +160 XP）
                       </span>
                       <ArrowRight className="w-4 h-4" />
                     </button>
@@ -379,7 +362,7 @@ export const CampaignMapView: React.FC = () => {
                     >
                       <span className="flex items-center gap-2">
                         <ShoppingBag className="w-4 h-4 text-[#fbbf24]" />
-                        前往黑市商会（募兵 / 遗物 / 敕令）
+                        前往黑市商会（募兵 / 3 件稀有遗物）
                       </span>
                       <ArrowRight className="w-4 h-4" />
                     </button>

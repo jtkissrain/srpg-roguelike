@@ -505,10 +505,52 @@ export const CUSTOM_STAGES: CustomStageDef[] = [
           mkUnit('poacher_crossbow', 11, 1, 0),
         ],
       },
+      {
+        squadName: '南沼伏击弩队',
+        aiRole: 'flank',
+        mapX: 9,
+        mapY: 12,
+        units: [
+          mkUnit('bone_pikeman', 12, 1, 2),
+          mkUnit('dread_outrider', 12, 0, 2),
+          mkUnit('poacher_crossbow', 12, 1, 0),
+          mkUnit('plague_alchemist', 12, 2, 0),
+        ],
+      },
+      {
+        squadName: '中道瘟疫督战营',
+        aiRole: 'aggressive',
+        mapX: 16,
+        mapY: 8,
+        units: [
+          mkUnit('bone_pikeman', 13, 1, 2),
+          mkUnit('raider_bandit', 13, 0, 2),
+          mkUnit('heretic_preacher', 13, 1, 0),
+          mkUnit('plague_alchemist', 13, 2, 0),
+        ],
+      },
     ],
     reinforcements: [
       {
-        turn: 4,
+        turn: 3,
+        announcement: '沼泽北岸杀出一支鸦骑增援团！',
+        enemies: [
+          {
+            squadName: '北岸突袭鸦骑团',
+            aiRole: 'flank',
+            mapX: 22,
+            mapY: 3,
+            units: [
+              mkUnit('dread_outrider', 13, 1, 2),
+              mkUnit('dread_outrider', 13, 0, 2),
+              mkUnit('poacher_crossbow', 13, 1, 0),
+              mkUnit('heretic_preacher', 13, 2, 0),
+            ],
+          },
+        ],
+      },
+      {
+        turn: 5,
         announcement: '陵寝南北墓道涌出两支亡灵增援军！',
         enemies: [
           {
@@ -520,6 +562,7 @@ export const CUSTOM_STAGES: CustomStageDef[] = [
               mkUnit('bone_pikeman', 13, 1, 2),
               mkUnit('dread_outrider', 13, 0, 2),
               mkUnit('plague_alchemist', 13, 1, 0),
+              mkUnit('poacher_crossbow', 13, 2, 0),
             ],
           },
           {
@@ -531,6 +574,7 @@ export const CUSTOM_STAGES: CustomStageDef[] = [
               mkUnit('dread_outrider', 13, 1, 2),
               mkUnit('raider_bandit', 13, 2, 2),
               mkUnit('poacher_crossbow', 13, 0, 0),
+              mkUnit('heretic_preacher', 13, 1, 0),
             ],
           },
         ],
@@ -682,8 +726,50 @@ export const CUSTOM_STAGES: CustomStageDef[] = [
           mkUnit('raider_bandit', 19, 0, 2),
         ],
       },
+      {
+        squadName: '西岸中路迎击营',
+        aiRole: 'aggressive',
+        mapX: 9,
+        mapY: 9,
+        units: [
+          mkUnit('grave_knight', 2, 1, 2),
+          mkUnit('raider_bandit', 18, 0, 2),
+          mkUnit('blood_archer', 2, 1, 0),
+          mkUnit('heretic_preacher', 18, 2, 0),
+        ],
+      },
+      {
+        squadName: '外庭南翼督战营',
+        aiRole: 'aggressive',
+        mapX: 16,
+        mapY: 12,
+        units: [
+          mkUnit('ash_executioner', 2, 1, 2),
+          mkUnit('bone_pikeman', 19, 0, 2),
+          mkUnit('cult_arcanist', 2, 1, 0),
+          mkUnit('plague_alchemist', 19, 2, 0),
+        ],
+      },
     ],
     reinforcements: [
+      {
+        turn: 3,
+        announcement: '古堡中门冲出黑鸦重骑先遣援军！',
+        enemies: [
+          {
+            squadName: '中门先遣铁骑营',
+            aiRole: 'flank',
+            mapX: 22,
+            mapY: 9,
+            units: [
+              mkUnit('grave_knight', 2, 1, 2),
+              mkUnit('dread_outrider', 19, 0, 2),
+              mkUnit('blood_archer', 2, 1, 0),
+              mkUnit('heretic_preacher', 19, 2, 0),
+            ],
+          },
+        ],
+      },
       {
         turn: 5,
         announcement: '古堡南北偏门冲出二阶黑骑士增援团！',
@@ -697,6 +783,7 @@ export const CUSTOM_STAGES: CustomStageDef[] = [
               mkUnit('grave_knight', 2, 1, 2),
               mkUnit('ash_executioner', 2, 0, 2),
               mkUnit('blood_archer', 2, 1, 0),
+              mkUnit('heretic_preacher', 19, 2, 0),
             ],
           },
           {
@@ -708,6 +795,7 @@ export const CUSTOM_STAGES: CustomStageDef[] = [
               mkUnit('ash_executioner', 2, 1, 2),
               mkUnit('grave_knight', 2, 2, 2),
               mkUnit('cult_arcanist', 2, 0, 0),
+              mkUnit('blood_archer', 2, 2, 0),
             ],
           },
         ],
@@ -862,10 +950,77 @@ export const CUSTOM_STAGES: CustomStageDef[] = [
           mkUnit('battle_cleric', 9, 1, 0),
         ],
       },
+      {
+        squadName: '西广场北翼迎击营',
+        aiRole: 'aggressive',
+        mapX: 9,
+        mapY: 3,
+        units: [
+          mkUnit('tower_templar', 9, 1, 2),
+          mkUnit('black_lancer', 9, 0, 2),
+          mkUnit('blood_archer', 9, 1, 0),
+          mkUnit('battle_cleric', 9, 2, 0),
+        ],
+      },
+      {
+        squadName: '西广场南翼迎击营',
+        aiRole: 'aggressive',
+        mapX: 9,
+        mapY: 14,
+        units: [
+          mkUnit('grave_knight', 9, 1, 2),
+          mkUnit('ash_executioner', 9, 2, 2),
+          mkUnit('cult_arcanist', 9, 0, 0),
+          mkUnit('inquisitor', 9, 1, 0),
+        ],
+      },
+      {
+        squadName: '正殿北翼禁卫队',
+        aiRole: 'guard',
+        mapX: 23,
+        mapY: 6,
+        units: [
+          mkUnit('tower_templar', 10, 1, 2),
+          mkUnit('ash_executioner', 10, 0, 2),
+          mkUnit('blood_archer', 10, 0, 0),
+          mkUnit('cult_arcanist', 10, 1, 0),
+          mkUnit('battle_cleric', 10, 2, 0),
+        ],
+      },
     ],
     reinforcements: [
       {
-        turn: 4,
+        turn: 3,
+        announcement: '圣城南北回廊杀出两支血月机动队！',
+        enemies: [
+          {
+            squadName: '回廊北侧机动队',
+            aiRole: 'flank',
+            mapX: 25,
+            mapY: 3,
+            units: [
+              mkUnit('black_lancer', 10, 1, 2),
+              mkUnit('ash_executioner', 10, 0, 2),
+              mkUnit('blood_archer', 10, 1, 0),
+              mkUnit('battle_cleric', 10, 2, 0),
+            ],
+          },
+          {
+            squadName: '回廊南侧机动队',
+            aiRole: 'flank',
+            mapX: 25,
+            mapY: 14,
+            units: [
+              mkUnit('grave_knight', 10, 1, 2),
+              mkUnit('black_lancer', 10, 2, 2),
+              mkUnit('cult_arcanist', 10, 0, 0),
+              mkUnit('inquisitor', 10, 1, 0),
+            ],
+          },
+        ],
+      },
+      {
+        turn: 5,
         announcement: '大教堂侧门杀出黑曜铁骑增援团！',
         enemies: [
           {
@@ -1058,6 +1213,45 @@ export const CUSTOM_STAGES: CustomStageDef[] = [
           mkUnit('battle_cleric', 19, 1, 0),
         ],
       },
+      {
+        squadName: '雪岭北坡伏击营',
+        aiRole: 'flank',
+        mapX: 11,
+        mapY: 4,
+        units: [
+          mkUnit('black_lancer', 18, 1, 2),
+          mkUnit('grave_knight', 18, 0, 2),
+          mkUnit('blood_archer', 18, 0, 0),
+          mkUnit('cult_arcanist', 18, 1, 0),
+          mkUnit('battle_cleric', 18, 2, 0),
+        ],
+      },
+      {
+        squadName: '雪岭南坡重盾营',
+        aiRole: 'aggressive',
+        mapX: 11,
+        mapY: 15,
+        units: [
+          mkUnit('dread_juggernaut', 18, 1, 2),
+          mkUnit('ash_executioner', 18, 2, 2),
+          mkUnit('inquisitor', 18, 0, 0),
+          mkUnit('blood_archer', 18, 1, 0),
+          mkUnit('battle_cleric', 18, 2, 0),
+        ],
+      },
+      {
+        squadName: '中道雪脊突击团',
+        aiRole: 'aggressive',
+        mapX: 17,
+        mapY: 10,
+        units: [
+          mkUnit('tower_templar', 19, 1, 2),
+          mkUnit('black_lancer', 19, 0, 2),
+          mkUnit('ash_executioner', 19, 2, 2),
+          mkUnit('cult_arcanist', 19, 0, 0),
+          mkUnit('battle_cleric', 19, 1, 0),
+        ],
+      },
     ],
     reinforcements: [
       {
@@ -1065,7 +1259,7 @@ export const CUSTOM_STAGES: CustomStageDef[] = [
         announcement: '日蚀裂谷东侧涌出第一波深渊冲锋队！',
         enemies: [
           {
-            squadName: '深渊第一增援骑兵',
+            squadName: '深渊第一增援北骑',
             aiRole: 'flank',
             mapX: 26,
             mapY: 6,
@@ -1074,6 +1268,19 @@ export const CUSTOM_STAGES: CustomStageDef[] = [
               mkUnit('black_lancer', 18, 0, 2),
               mkUnit('blood_archer', 18, 1, 0),
               mkUnit('cult_arcanist', 18, 2, 0),
+              mkUnit('battle_cleric', 18, 0, 0),
+            ],
+          },
+          {
+            squadName: '深渊第一增援南营',
+            aiRole: 'aggressive',
+            mapX: 26,
+            mapY: 13,
+            units: [
+              mkUnit('grave_knight', 18, 1, 2),
+              mkUnit('ash_executioner', 18, 0, 2),
+              mkUnit('blood_archer', 18, 1, 0),
+              mkUnit('inquisitor', 18, 2, 0),
             ],
           },
         ],
@@ -1086,12 +1293,25 @@ export const CUSTOM_STAGES: CustomStageDef[] = [
             squadName: '深渊第二增援重兵',
             aiRole: 'aggressive',
             mapX: 26,
-            mapY: 13,
+            mapY: 10,
             units: [
               mkUnit('grave_knight', 19, 1, 2),
               mkUnit('ash_executioner', 19, 0, 2),
               mkUnit('dread_juggernaut', 19, 2, 2),
+              mkUnit('cult_arcanist', 19, 0, 0),
               mkUnit('battle_cleric', 19, 1, 0),
+            ],
+          },
+          {
+            squadName: '深渊第二增援游骑',
+            aiRole: 'flank',
+            mapX: 26,
+            mapY: 6,
+            units: [
+              mkUnit('black_lancer', 19, 1, 2),
+              mkUnit('black_lancer', 19, 0, 2),
+              mkUnit('blood_archer', 19, 1, 0),
+              mkUnit('inquisitor', 19, 2, 0),
             ],
           },
         ],
@@ -1279,8 +1499,79 @@ export const CUSTOM_STAGES: CustomStageDef[] = [
           mkUnit('solar_archmage', 9, 2, 0),
         ],
       },
+      {
+        squadName: '西岸北林猎杀营',
+        aiRole: 'flank',
+        mapX: 9,
+        mapY: 2,
+        units: [
+          mkUnit('abyss_cataphract', 8, 1, 2),
+          mkUnit('asura_blademaster', 8, 0, 2),
+          mkUnit('eclipse_deadeye', 8, 0, 0),
+          mkUnit('solar_archmage', 8, 1, 0),
+          mkUnit('grand_inquisitor', 8, 2, 0),
+        ],
+      },
+      {
+        squadName: '西岸南林巨像营',
+        aiRole: 'aggressive',
+        mapX: 9,
+        mapY: 17,
+        units: [
+          mkUnit('siege_colossus', 8, 1, 2),
+          mkUnit('dawn_paladin', 8, 2, 2),
+          mkUnit('void_sovereign', 8, 0, 0),
+          mkUnit('ballista_warden', 8, 1, 0),
+          mkUnit('seraph_archbishop', 8, 2, 0),
+        ],
+      },
+      {
+        squadName: '内城中道督战团',
+        aiRole: 'aggressive',
+        mapX: 22,
+        mapY: 9,
+        units: [
+          mkUnit('crimson_warlord', 9, 1, 2),
+          mkUnit('siege_colossus', 9, 0, 2),
+          mkUnit('abyss_cataphract', 9, 2, 2),
+          mkUnit('void_sovereign', 9, 0, 0),
+          mkUnit('seraph_archbishop', 9, 1, 0),
+        ],
+      },
     ],
     reinforcements: [
+      {
+        turn: 3,
+        announcement: '王城内外双翼响起号角，血月先遣禁卫军杀出！',
+        enemies: [
+          {
+            squadName: '先遣禁卫北翼骑团',
+            aiRole: 'flank',
+            mapX: 25,
+            mapY: 4,
+            units: [
+              mkUnit('abyss_cataphract', 10, 1, 2),
+              mkUnit('imperial_dragoon', 10, 0, 2),
+              mkUnit('eclipse_deadeye', 10, 0, 0),
+              mkUnit('solar_archmage', 10, 1, 0),
+              mkUnit('seraph_archbishop', 10, 2, 0),
+            ],
+          },
+          {
+            squadName: '先遣禁卫南翼重营',
+            aiRole: 'aggressive',
+            mapX: 25,
+            mapY: 15,
+            units: [
+              mkUnit('dawn_paladin', 10, 1, 2),
+              mkUnit('siege_colossus', 10, 2, 2),
+              mkUnit('void_sovereign', 10, 0, 0),
+              mkUnit('grand_inquisitor', 10, 1, 0),
+              mkUnit('eclipse_deadeye', 10, 2, 0),
+            ],
+          },
+        ],
+      },
       {
         turn: 5,
         announcement: '王座侧殿冲出两支血月皇家禁卫援军！',
@@ -1295,6 +1586,7 @@ export const CUSTOM_STAGES: CustomStageDef[] = [
               mkUnit('imperial_dragoon', 11, 0, 2),
               mkUnit('eclipse_deadeye', 11, 1, 0),
               mkUnit('solar_archmage', 11, 2, 0),
+              mkUnit('seraph_archbishop', 11, 0, 0),
             ],
           },
           {
@@ -1307,6 +1599,7 @@ export const CUSTOM_STAGES: CustomStageDef[] = [
               mkUnit('asura_blademaster', 11, 2, 2),
               mkUnit('void_sovereign', 11, 0, 0),
               mkUnit('grand_inquisitor', 11, 1, 0),
+              mkUnit('eclipse_deadeye', 11, 2, 0),
             ],
           },
         ],
