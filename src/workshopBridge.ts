@@ -14,6 +14,7 @@ import type React from 'react';
 import type {
   BaseStats,
   ClassDef,
+  CustomDifficultyConfig,
   CustomStageDef,
   RelicDef,
   SkillDef,
@@ -37,6 +38,7 @@ export interface PermanentModsData {
   customSkills: SkillDef[];
   customRelics: RelicDef[];
   starterHeroOverrides: Record<string, StarterHeroOverride>;
+  customDifficulty?: CustomDifficultyConfig;
 }
 
 interface LocalWorkshopModule {

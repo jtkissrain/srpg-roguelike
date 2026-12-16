@@ -9,13 +9,20 @@ import type {
   BattleResult,
   ChapterCampaignState,
   ClassDef,
+  CustomDifficultyConfig,
   CustomStageDef,
   DifficultyLevel,
+  EquipmentInstance,
+  EquipmentSlot,
   GridCol,
   GridRow,
+  OfficerRankId,
+  ReinforcementWave,
+  RelicDef,
   ShopOffer,
   SkillDef,
   Squad,
+  SquadDoctrineId,
   TacticalMapState,
   UnitGender,
   UnitInstance,
@@ -28,17 +35,21 @@ import {
   generateChapterCampaign,
   generateChapterVictoryReward,
   generateShopOffers,
+  pickWeightedEquipmentIds,
   spawnReinforcementWave,
   TOTAL_CAMPAIGN_ACTS,
 } from '../engine/campaignGenerator';
 import { simulateSquadBattle } from '../engine/combatSimulator';
 import {
   awardUnitXp,
+  canAssignOfficerRank,
   canPlaceUnitInSquad,
   canPromoteUnit,
   canUnitBeCaptain,
+  computeSmartAutoEquip,
   createUnitInstance,
   getSquadHpSummary,
+  getSquadMaxMembers,
   MAX_PLAYER_SQUADS,
   promoteUnit,
   syncSquadAutoNames,
@@ -48,14 +59,21 @@ import {
   checkTacticalVictory,
   computeEnemyAiAction,
   getAttackableEnemyIds,
+  getBallistaTargetsForSquad,
+  getInteractableFeatureForSquad,
   getReachableTiles,
 } from '../engine/tacticalEngine';
 import {
   classRegistry,
+  doctrineRegistry,
+  equipmentRegistry,
+  getCustomDifficultyConfig,
   relicRegistry,
   terrainRegistry,
 } from '../engine/registries';
+import { getOfficerRankDef } from '../data/ranks';
 import { computeUnitStats } from '../engine/statCalculator';
+import { SeededRNG } from '../engine/rng';
 import { soundEngine } from '../audio/soundEngine';
 import {
   CHAPTER_STORY_SCRIPTS,
@@ -251,10 +269,13 @@ interface GameState {
   hasActiveRun: boolean;
   difficulty: DifficultyLevel;
   runSeed: number;
-  act: number; // Current Chapter 1..6
+  act: number; // Current Chapter 1..6 (7+ = Endless Abyss Expedition!)
+  isEndlessMode: boolean;
   gold: number;
   relicIds: string[];
+  equipmentInventory: Record<string, EquipmentInstance>;
   protagonistJoinStep: number;
+  pendingPromotionUnitIds: string[];
 
   // Permanent Workshop Mods (independent storage across ALL future runs!)
   permanentMods: PermanentModsData;
@@ -323,6 +344,9 @@ interface GameState {
   deletePermanentClass: (classId: string) => void;
   savePermanentSkill: (skill: SkillDef) => void;
   deletePermanentSkill: (skillId: string) => void;
+  savePermanentRelic: (relic: RelicDef) => void;
+  deletePermanentRelic: (relicId: string) => void;
+  saveCustomDifficultyConfig: (cfg: CustomDifficultyConfig) => void;
   savePermanentStarterHero: (override: StarterHeroOverride, alsoApplyToCurrentRun?: boolean) => void;
   deletePermanentStarterHero: (unitId: string) => void;
   updateActiveUnitStats: (unitId: string, bonusStats: Partial<BaseStats>, level?: number, classId?: string) => void;
@@ -342,38 +366,55 @@ interface GameState {
   chooseShrineRelic: (relicId: string) => void;
   chooseShrineBlessingHeal: () => void;
 
-  // Squad & Roster Management (Protagonist-Only Captains + 4/5/6 Member Cap)
+  // Squad & Roster Management (Three Kingdoms Officer Ranks + Gear + Doctrines)
   createNewSquad: (leaderUnitId?: string) => void;
   disbandSquad: (squadId: string) => void;
   renameSquad: (squadId: string, newName: string) => void;
   placeUnitInSquad: (squadId: string, unitId: string, row: GridRow, col: GridCol) => void;
   removeUnitFromSquad: (squadId: string, unitId: string) => void;
   setSquadLeader: (squadId: string, unitId: string) => void;
+  assignOfficerRank: (unitId: string, rankId: OfficerRankId) => void;
+  dismissReserveUnit: (unitId: string, mode: 'gold' | 'xp') => void;
+  equipItem: (unitId: string, equipUid: string) => void;
+  unequipItem: (unitId: string, slot: EquipmentSlot) => void;
+  autoEquipUnits: (unitIds?: string[]) => void;
+  setSquadDoctrine: (squadId: string, doctrineId: SquadDoctrineId) => void;
+  upgradeSquadDoctrine: (squadId: string) => void;
   promoteRosterUnit: (unitId: string, targetClassId: string) => void;
+  dismissPromotionPopup: (unitId?: string) => void;
   updateUnitProfile: (
     unitId: string,
     profile: { name: string; gender: UnitGender; bio: string }
   ) => void;
 
-  // Tactical Big-Map Actions (Deploy Phase + Combat Phase + Capture)
+  // Tactical Big-Map Actions (Deploy Phase + Combat Phase + Capture + Map Props)
   placeDeployingSquad: (squadId: string, x: number, y: number) => void;
   confirmDeploymentStartBattle: () => void;
   selectSquad: (squadId: string | null) => void;
   moveSelectedSquad: (x: number, y: number) => void;
   captureWithSelectedSquad: () => void;
+  interactFeatureWithSelectedSquad: () => void;
+  fireBallistaAtEnemy: (targetSquadId: string) => void;
   engageEnemySquad: (attackerSquadId: string, defenderSquadId: string) => void;
   waitSelectedSquad: () => void;
   endPlayerTurn: () => void;
   finishBattleCutscene: () => void;
 
-  // Victory Reward Actions
+  // Victory Reward & Endless Actions
   claimRecruitReward: (unitId: string) => void;
   claimRelicReward: (relicId: string) => void;
+  claimEquipmentReward: (defId: string) => void;
   proceedAfterVictoryReward: () => void;
+  enterEndlessExpedition: () => void;
 
   // Save/Load Export/Import
   exportSaveJson: () => string;
   importSaveJson: (raw: string) => boolean;
+}
+
+let eqSeq = 1;
+function makeEquipmentInstance(defId: string): EquipmentInstance {
+  return { uid: `eq_${Date.now().toString(36)}_${eqSeq++}`, defId };
 }
 
 function createInitialRoster(
@@ -382,6 +423,7 @@ function createInitialRoster(
 ): {
   units: Record<string, UnitInstance>;
   squads: Squad[];
+  equipmentInventory: Record<string, EquipmentInstance>;
 } {
   const units: Record<string, UnitInstance> = {};
   const sq0Ids: string[] = [];
@@ -389,10 +431,24 @@ function createInitialRoster(
 
   DEFAULT_STARTER_HEROES.filter((spec) => !spec.reunionOrder).forEach((spec, idx) => {
     const inst = buildProtagonistUnit(spec, 1, (seed + idx) % 28, mods);
+    // Grant initial Banner Officer (旗官, 4-member cap) to the 2 starting squad leaders
+    if (spec.id === 'p_unit_1' || spec.id === 'p_unit_5') {
+      inst.officerRank = 'banner_officer';
+    }
     units[inst.id] = inst;
     if (spec.squadIdx === 0) sq0Ids.push(inst.id);
     else if (spec.squadIdx === 1) sq1Ids.push(inst.id);
   });
+
+  // Starter war chest: 2 starter weapons & 2 starter accessories
+  const eqList = [
+    makeEquipmentInstance('w_iron_broadsword'),
+    makeEquipmentInstance('w_steel_joust_lance'),
+    makeEquipmentInstance('a_iron_buckler'),
+    makeEquipmentInstance('a_linen_prayer_shawl'),
+  ];
+  const equipmentInventory: Record<string, EquipmentInstance> = {};
+  for (const eq of eqList) equipmentInventory[eq.uid] = eq;
 
   const rawSquads: Squad[] = [
     {
@@ -401,6 +457,8 @@ function createInitialRoster(
       faction: 'player',
       leaderUnitId: sq0Ids[0] ?? 'p_unit_1',
       unitIds: sq0Ids,
+      doctrineId: 'turtle_phalanx',
+      doctrineLevel: 1,
       mapX: 2,
       mapY: 4,
       hasMoved: false,
@@ -414,6 +472,8 @@ function createInitialRoster(
       faction: 'player',
       leaderUnitId: sq1Ids[0] ?? 'p_unit_5',
       unitIds: sq1Ids,
+      doctrineId: 'wedge_charge',
+      doctrineLevel: 1,
       mapX: 2,
       mapY: 6,
       hasMoved: false,
@@ -423,7 +483,18 @@ function createInitialRoster(
     },
   ];
 
-  return { units, squads: syncSquadAutoNames(rawSquads, units) };
+  return { units, squads: syncSquadAutoNames(rawSquads, units), equipmentInventory };
+}
+
+function getUnitSquadContext(unitId: string, squads: Squad[], units: Record<string, UnitInstance>) {
+  const sq = squads.find((s) => s.unitIds.includes(unitId));
+  if (!sq) return {};
+  const leader = units[sq.leaderUnitId];
+  return {
+    captainRankId: leader?.officerRank,
+    doctrineId: sq.doctrineId,
+    doctrineLevel: sq.doctrineLevel,
+  };
 }
 
 function launchBattleFromStep(
@@ -438,7 +509,11 @@ function launchBattleFromStep(
   // Ensure every squad has at least 1 alive unit (revive fallen units at 35% HP before new battle; no permadeath!)
   const preparedUnits: Record<string, UnitInstance> = {};
   for (const [id, u] of Object.entries(st.units)) {
-    const stats = computeUnitStats(u, st.relicIds);
+    const ctx = getUnitSquadContext(id, st.squads, st.units);
+    const stats = computeUnitStats(u, st.relicIds, undefined, {
+      equipmentByUid: st.equipmentInventory,
+      ...ctx,
+    });
     preparedUnits[id] = {
       ...u,
       maxHp: stats.maxHp,
@@ -488,10 +563,12 @@ function advanceToNextChapterOrVictory(
   st: GameState,
   set: (partial: Partial<GameState>) => void
 ) {
-  if (st.act >= TOTAL_CAMPAIGN_ACTS) {
+  // Show celebratory Campaign Victory screen right after clearing Chapter 6!
+  // (From there, the player can click "踏入无尽深渊远征（第 7 幕 → ∞）" to keep playing forever!)
+  if (st.act === TOTAL_CAMPAIGN_ACTS && !st.isEndlessMode) {
     set({
       screen: 'campaign_victory',
-      hasActiveRun: false,
+      hasActiveRun: true, // Keep active run alive so Endless Mode inherits the entire army!
       victoryReward: null,
       activeStoryDialog: null,
       pendingAfterStoryAction: 'none',
@@ -501,16 +578,21 @@ function advanceToNextChapterOrVictory(
 
   const nextChapter = st.act + 1;
   const nextCampaign = generateChapterCampaign(nextChapter, st.runSeed);
-  // Full heal between chapters
   const healedUnits: Record<string, UnitInstance> = {};
   for (const [id, u] of Object.entries(st.units)) {
-    const stats = computeUnitStats(u, st.relicIds);
+    const ctx = getUnitSquadContext(id, st.squads, st.units);
+    const stats = computeUnitStats(u, st.relicIds, undefined, {
+      equipmentByUid: st.equipmentInventory,
+      ...ctx,
+    });
     healedUnits[id] = { ...u, maxHp: stats.maxHp, currentHp: stats.maxHp };
   }
-  const openingStory = CHAPTER_STORY_SCRIPTS[nextChapter]?.opening ?? null;
+  const openingStory =
+    nextChapter <= TOTAL_CAMPAIGN_ACTS ? CHAPTER_STORY_SCRIPTS[nextChapter]?.opening ?? null : null;
 
   set({
     act: nextChapter,
+    isEndlessMode: nextChapter > TOTAL_CAMPAIGN_ACTS,
     units: healedUnits,
     chapterCampaign: nextCampaign,
     activeStepIndex: null,
@@ -519,7 +601,10 @@ function advanceToNextChapterOrVictory(
     screen: 'campaign',
     activeStoryDialog: openingStory,
     pendingAfterStoryAction: 'none',
-    toastMessage: `捷报频传！全军休整完毕，进入 ${nextCampaign.chapterName}`,
+    toastMessage:
+      nextChapter > TOTAL_CAMPAIGN_ACTS
+        ? `无尽远征推进至【无尽第 ${nextChapter} 幕】！全军休整完毕，新官职名额与传说掉落已更新！`
+        : `捷报频传！全军休整完毕，进入 ${nextCampaign.chapterName}（新官职名额已解锁！）`,
   });
 }
 
@@ -531,9 +616,12 @@ export const useGameStore = create<GameState>()(
       difficulty: 'standard',
       runSeed: 202607,
       act: 1,
-      gold: 130,
+      isEndlessMode: false,
+      gold: 150,
       relicIds: [],
+      equipmentInventory: {},
       protagonistJoinStep: 0,
+      pendingPromotionUnitIds: [],
       permanentMods: initialPermanentMods,
       bgmVolume: 0.35,
       sfxVolume: 0.65,
@@ -580,7 +668,7 @@ export const useGameStore = create<GameState>()(
             ? st.difficulty
             : 'standard';
         const finalSeed = seed ?? Math.floor(100000 + Math.random() * 899999);
-        const { units, squads } = createInitialRoster(finalSeed, mods);
+        const { units, squads, equipmentInventory } = createInitialRoster(finalSeed, mods);
         const chapterCampaign = generateChapterCampaign(1, finalSeed);
 
         set({
@@ -590,9 +678,12 @@ export const useGameStore = create<GameState>()(
           permanentMods: mods,
           runSeed: finalSeed,
           act: 1,
-          gold: 130,
+          isEndlessMode: false,
+          gold: 150,
           relicIds: ['ashen_chalice'],
+          equipmentInventory,
           protagonistJoinStep: 0,
+          pendingPromotionUnitIds: [],
           units,
           squads,
           chapterCampaign,
@@ -705,7 +796,7 @@ export const useGameStore = create<GameState>()(
         } else if (action === 'campaign_victory') {
           set({
             screen: 'campaign_victory',
-            hasActiveRun: false,
+            hasActiveRun: true,
             victoryReward: null,
           });
         }
@@ -828,6 +919,53 @@ export const useGameStore = create<GameState>()(
         });
       },
 
+      savePermanentRelic: (relic) => {
+        const st = get();
+        const curr = st.permanentMods;
+        const idx = curr.customRelics.findIndex((r) => r.id === relic.id);
+        const nextRelics =
+          idx >= 0
+            ? curr.customRelics.map((r, i) => (i === idx ? relic : r))
+            : [...curr.customRelics, relic];
+        const nextMods: PermanentModsData = { ...curr, customRelics: nextRelics };
+        savePermanentMods(nextMods);
+        applyPermanentModsToRegistries(nextMods);
+        set({
+          permanentMods: nextMods,
+          toastMessage: `遗物【${relic.name}】已永久保存并加入遗物池！`,
+        });
+      },
+
+      deletePermanentRelic: (relicId) => {
+        const st = get();
+        const nextMods: PermanentModsData = {
+          ...st.permanentMods,
+          customRelics: st.permanentMods.customRelics.filter((r) => r.id !== relicId),
+        };
+        savePermanentMods(nextMods);
+        applyPermanentModsToRegistries(nextMods);
+        set({
+          permanentMods: nextMods,
+          toastMessage: '已恢复该遗物默认设定。',
+        });
+      },
+
+      saveCustomDifficultyConfig: (cfg) => {
+        const st = get();
+        const nextMods: PermanentModsData = {
+          ...st.permanentMods,
+          customDifficulty: cfg,
+        };
+        savePermanentMods(nextMods);
+        applyPermanentModsToRegistries(nextMods);
+        set({
+          permanentMods: nextMods,
+          toastMessage: cfg.enabled
+            ? '自定义难度曲线已永久保存并立即生效！'
+            : '自定义难度曲线已暂停（已切回默认难度曲线）。',
+        });
+      },
+
       savePermanentStarterHero: (override, alsoApplyToCurrentRun = true) => {
         const st = get();
         const nextMods: PermanentModsData = {
@@ -918,6 +1056,7 @@ export const useGameStore = create<GameState>()(
               parsed.starterHeroOverrides && typeof parsed.starterHeroOverrides === 'object'
                 ? parsed.starterHeroOverrides
                 : {},
+            ...(parsed.customDifficulty ? { customDifficulty: parsed.customDifficulty } : {}),
           };
           savePermanentMods(mods);
           applyPermanentModsToRegistries(mods);
@@ -1035,7 +1174,9 @@ export const useGameStore = create<GameState>()(
         const st = get();
         const nextUnits: Record<string, UnitInstance> = {};
         for (const [id, u] of Object.entries(st.units)) {
-          const stats = computeUnitStats(u, st.relicIds);
+          const stats = computeUnitStats(u, st.relicIds, undefined, {
+            equipmentByUid: st.equipmentInventory,
+          });
           nextUnits[id] = { ...u, maxHp: stats.maxHp, currentHp: stats.maxHp };
         }
         const currStep =
@@ -1079,10 +1220,14 @@ export const useGameStore = create<GameState>()(
             : null;
 
         const nextUnits = { ...st.units };
+        const newlyReady: string[] = [];
         for (const uid of Object.keys(nextUnits)) {
-          nextUnits[uid] = awardUnitXp(nextUnits[uid], 160, st.relicIds).unit;
+          const res = awardUnitXp(nextUnits[uid], 130, st.relicIds, st.equipmentInventory);
+          nextUnits[uid] = res.unit;
+          if (res.readyToPromote) newlyReady.push(uid);
         }
-        const msg = '完成战地特训：全军所有成员获得 +160 实战经验值！';
+        const mergedPromo = mergePromotionQueue(st.pendingPromotionUnitIds, newlyReady);
+        const msg = '完成战地特训：全军所有成员获得 +130 实战经验值！';
 
         if (currStep?.type === 'interlude_full' && !st.interludeFullCampDone) {
           let maxT: 1 | 2 | 3 = 1;
@@ -1099,6 +1244,7 @@ export const useGameStore = create<GameState>()(
           );
           set({
             units: nextUnits,
+            pendingPromotionUnitIds: mergedPromo,
             interludeFullCampDone: true,
             shopOffers: offers,
             screen: 'merchant',
@@ -1109,6 +1255,7 @@ export const useGameStore = create<GameState>()(
 
         set({
           units: nextUnits,
+          pendingPromotionUnitIds: mergedPromo,
           toastMessage: msg,
         });
         get().leaveNonCombatNode();
@@ -1128,7 +1275,7 @@ export const useGameStore = create<GameState>()(
             gold: st.gold - offer.price,
             shopOffers: nextOffers,
             units: { ...st.units, [offer.unit.id]: offer.unit },
-            toastMessage: `已招募 ${offer.unit.name} 加入兵营！打开「编队整备」编入主角战团。`,
+            toastMessage: `已招募 ${offer.unit.name} 加入兵营！可在「编队整备」编入战团或封授官职带队。`,
           });
         } else if (offer.kind === 'relic' && offer.relicId) {
           set({
@@ -1136,6 +1283,16 @@ export const useGameStore = create<GameState>()(
             shopOffers: nextOffers,
             relicIds: [...st.relicIds, offer.relicId],
             toastMessage: `获得遗物【${relicRegistry.get(offer.relicId)?.name ?? ''}】！`,
+          });
+        } else if (offer.kind === 'equipment' && offer.equipmentDefId) {
+          const def = equipmentRegistry.get(offer.equipmentDefId);
+          if (!def) return;
+          const inst = makeEquipmentInstance(def.id);
+          set({
+            gold: st.gold - offer.price,
+            shopOffers: nextOffers,
+            equipmentInventory: { ...st.equipmentInventory, [inst.uid]: inst },
+            toastMessage: `购入军械【${def.name}】！可在军营「军械装备库」一键配装。`,
           });
         }
       },
@@ -1153,13 +1310,16 @@ export const useGameStore = create<GameState>()(
       chooseShrineBlessingHeal: () => {
         const st = get();
         const nextUnits: Record<string, UnitInstance> = {};
+        const newlyReady: string[] = [];
         for (const [id, u] of Object.entries(st.units)) {
-          const { unit } = awardUnitXp(u, 140, st.relicIds);
-          nextUnits[id] = { ...unit, currentHp: unit.maxHp };
+          const res = awardUnitXp(u, 115, st.relicIds, st.equipmentInventory);
+          nextUnits[id] = { ...res.unit, currentHp: res.unit.maxHp };
+          if (res.readyToPromote) newlyReady.push(id);
         }
         set({
           units: nextUnits,
-          toastMessage: '英灵赐福：全军回复满血并获得 +140 经验值！',
+          pendingPromotionUnitIds: mergePromotionQueue(st.pendingPromotionUnitIds, newlyReady),
+          toastMessage: '英灵赐福：全军回复满血并获得 +115 经验值！',
         });
         get().leaveNonCombatNode();
       },
@@ -1187,38 +1347,36 @@ export const useGameStore = create<GameState>()(
         });
       },
 
-      // -------------------- Roster & 3x3 Squad Management (Protagonist Captains Only!) --------------------
+      // -------------------- Roster, Officer Ranks, Equipment, Doctrines & Promotion --------------------
       createNewSquad: (leaderUnitId) => {
         const st = get();
         if (st.squads.length >= MAX_PLAYER_SQUADS) {
-          set({ toastMessage: `最多同时编组 ${MAX_PLAYER_SQUADS} 支远征小队。` });
+          set({ toastMessage: `最多同时编组 ${MAX_PLAYER_SQUADS} 支远征战团。` });
           return;
         }
         const assignedIds = new Set(st.squads.flatMap((s) => s.unitIds));
-        const reserveCaptains = Object.values(st.units).filter(
-          (u) => !assignedIds.has(u.id) && canUnitBeCaptain(u)
-        );
+        const reserveUnits = Object.values(st.units).filter((u) => !assignedIds.has(u.id));
 
         const chosenLeader = leaderUnitId
           ? st.units[leaderUnitId]
-          : [...reserveCaptains].sort((a, b) => b.level - a.level)[0];
+          : [...reserveUnits].sort((a, b) => {
+              const rDiff =
+                getOfficerRankDef(b.officerRank).order - getOfficerRankDef(a.officerRank).order;
+              if (rDiff !== 0) return rDiff;
+              const pDiff = Number(Boolean(b.isProtagonist)) - Number(Boolean(a.isProtagonist));
+              if (pDiff !== 0) return pDiff;
+              return b.level - a.level;
+            })[0];
 
         if (!chosenLeader) {
           set({
-            toastMessage:
-              '仅「铁誓主角团」成员可担任队长建队！当前无闲置主角（可先从现小队调出一位主角，或继续推进迎回其余主角）。',
-          });
-          return;
-        }
-        if (!canUnitBeCaptain(chosenLeader)) {
-          set({
-            toastMessage: `普通佣兵 ${chosenLeader.name} 不可担任队长，请指定一名★铁誓主角团成员！`,
+            toastMessage: '预备营当前没有闲置成员可担任新队长，可先从现有战团调出一名成员或招募新兵。',
           });
           return;
         }
         if (assignedIds.has(chosenLeader.id)) {
           set({
-            toastMessage: `${chosenLeader.name} 已在其它小队中，请先将其移出再任命为新队长。`,
+            toastMessage: `${chosenLeader.name} 已在其它战团中，请先将其移出再任命为新队长。`,
           });
           return;
         }
@@ -1232,7 +1390,17 @@ export const useGameStore = create<GameState>()(
         };
 
         const idx = st.squads.length + 1;
-        const bannerColors = ['#1e3a5f', '#2c4c3b', '#4c2c52', '#5c3d1e', '#3b242c', '#1f3f4a', '#2e3c5c', '#52341c'];
+        const bannerColors = [
+          '#1e3a5f',
+          '#2c4c3b',
+          '#4c2c52',
+          '#5c3d1e',
+          '#3b242c',
+          '#1f3f4a',
+          '#2e3c5c',
+          '#52341c',
+        ];
+        const rankDef = getOfficerRankDef(chosenLeader.officerRank);
         const newSquad: Squad = {
           id: `psquad_${Date.now().toString(36)}`,
           name: `${chosenLeader.name}战团`,
@@ -1245,6 +1413,8 @@ export const useGameStore = create<GameState>()(
           hasActed: false,
           morale: 100,
           bannerColor: bannerColors[(idx - 1) % bannerColors.length],
+          doctrineId: 'turtle_phalanx',
+          doctrineLevel: 1,
         };
         const synced = syncSquadAutoNames([...st.squads, newSquad], nextUnits);
         const created = synced[synced.length - 1];
@@ -1252,7 +1422,7 @@ export const useGameStore = create<GameState>()(
         set({
           units: nextUnits,
           squads: synced,
-          toastMessage: `已免费组建【${created.name}】！所有已编成战团均可自动出战。`,
+          toastMessage: `已免费组建【${created.name}】（队长官职：${rankDef.name}，编制上限 ${rankDef.maxMembers} 人）！`,
         });
       },
 
@@ -1306,12 +1476,6 @@ export const useGameStore = create<GameState>()(
         const unit = st.units[unitId];
         if (!squad || !unit) return;
 
-        // If target squad is empty, only a Protagonist can anchor it!
-        if (squad.unitIds.length === 0 && !canUnitBeCaptain(unit)) {
-          set({ toastMessage: '空小队必须先编入一名★铁誓主角担任队长！' });
-          return;
-        }
-
         const check = canPlaceUnitInSquad(squad, unit, row, col, st.units);
         if (!check.ok) {
           set({ toastMessage: check.reason ?? '无法编入该位置' });
@@ -1341,25 +1505,25 @@ export const useGameStore = create<GameState>()(
           if (sq.id === squadId) {
             const ids = sq.unitIds.includes(unitId) ? sq.unitIds : [...sq.unitIds, unitId];
             const validLeader =
-              sq.leaderUnitId && ids.includes(sq.leaderUnitId) && canUnitBeCaptain(nextUnits[sq.leaderUnitId])
+              sq.leaderUnitId && ids.includes(sq.leaderUnitId)
                 ? sq.leaderUnitId
-                : ids.find((id) => canUnitBeCaptain(nextUnits[id])) ?? ids[0] ?? '';
+                : pickBestLeaderFromIds(ids, nextUnits);
             return { ...sq, unitIds: ids, leaderUnitId: validLeader };
           }
           if (sq.unitIds.includes(unitId)) {
             const filtered = sq.unitIds.filter((id) => id !== unitId);
             if (sq.leaderUnitId === unitId) {
-              const replacementCaptain = filtered.find((id) => canUnitBeCaptain(nextUnits[id]));
+              const replacementCaptain = pickBestLeaderFromIds(filtered, nextUnits);
               if (replacementCaptain) {
-                return { ...sq, unitIds: filtered, leaderUnitId: replacementCaptain };
-              }
-              // No protagonist left in source squad -> return remaining NPCs to reserve
-              for (const remId of filtered) {
-                if (nextUnits[remId]) {
-                  nextUnits[remId] = { ...nextUnits[remId], row: undefined, col: undefined };
+                const trimmed = trimSquadToCaptainCap(
+                  { ...sq, unitIds: filtered, leaderUnitId: replacementCaptain },
+                  nextUnits
+                );
+                if (trimmed.removedNames.length > 0) {
+                  extraNotice = `原战团新队长编制上限不足，${trimmed.removedNames.join('、')} 已退回预备营。`;
                 }
+                return trimmed.squad;
               }
-              extraNotice = `原小队【${sq.name}】已无主角坐镇，其余成员已自动退回预备营。`;
               return { ...sq, unitIds: [], leaderUnitId: '' };
             }
             return { ...sq, unitIds: filtered };
@@ -1391,18 +1555,16 @@ export const useGameStore = create<GameState>()(
           if (s.id !== squadId) return s;
           const filtered = s.unitIds.filter((id) => id !== unitId);
           if (s.leaderUnitId === unitId) {
-            const replacement = filtered.find((id) => canUnitBeCaptain(nextUnits[id]));
+            const replacement = pickBestLeaderFromIds(filtered, nextUnits);
             if (replacement) {
-              return { ...s, unitIds: filtered, leaderUnitId: replacement };
-            }
-            // No protagonist left -> return remaining NPCs to reserve
-            if (filtered.length > 0) {
-              for (const remId of filtered) {
-                if (nextUnits[remId]) {
-                  nextUnits[remId] = { ...nextUnits[remId], row: undefined, col: undefined };
-                }
+              const trimmed = trimSquadToCaptainCap(
+                { ...s, unitIds: filtered, leaderUnitId: replacement },
+                nextUnits
+              );
+              if (trimmed.removedNames.length > 0) {
+                notice = `新队长 ${nextUnits[replacement]?.name ?? ''} 编制上限不足，${trimmed.removedNames.join('、')} 已自动退回预备营。`;
               }
-              notice = `队长 ${unit.name} 离队后【${s.name}】已无主角，其余 NPC 成员已自动退回预备营。`;
+              return trimmed.squad;
             }
             return { ...s, unitIds: [], leaderUnitId: '' };
           }
@@ -1419,20 +1581,260 @@ export const useGameStore = create<GameState>()(
       setSquadLeader: (squadId, unitId) => {
         const st = get();
         const u = st.units[unitId];
-        if (!canUnitBeCaptain(u)) {
-          set({ toastMessage: '只有★铁誓主角团成员才能担任小队队长！' });
+        if (!canUnitBeCaptain(u)) return;
+        const nextUnits = { ...st.units };
+        let trimmedNote = '';
+        const rawSquads = st.squads.map((sq) => {
+          if (sq.id !== squadId || !sq.unitIds.includes(unitId)) return sq;
+          const trimmed = trimSquadToCaptainCap({ ...sq, leaderUnitId: unitId }, nextUnits);
+          if (trimmed.removedNames.length > 0) {
+            trimmedNote = `（因新队长官职上限，${trimmed.removedNames.join('、')} 已退回预备营）`;
+          }
+          return trimmed.squad;
+        });
+        const synced = syncSquadAutoNames(rawSquads, nextUnits);
+        const target = synced.find((s) => s.id === squadId);
+        const rankDef = getOfficerRankDef(u.officerRank);
+        set({
+          units: nextUnits,
+          squads: synced,
+          toastMessage: `已任命 ${u.name}（${rankDef.name}·限 ${rankDef.maxMembers} 人）为【${target?.name ?? '小队'}】队长！${trimmedNote}`,
+        });
+      },
+
+      assignOfficerRank: (unitId, rankId) => {
+        const st = get();
+        const u = st.units[unitId];
+        if (!u) return;
+        const check = canAssignOfficerRank(unitId, rankId, st.act, st.units);
+        if (!check.ok) {
+          set({ toastMessage: check.reason ?? '无法封授该官职' });
           return;
         }
-        const rawSquads = st.squads.map((sq) =>
-          sq.id === squadId && sq.unitIds.includes(unitId)
-            ? { ...sq, leaderUnitId: unitId }
-            : sq
-        );
-        const synced = syncSquadAutoNames(rawSquads, st.units);
-        const target = synced.find((s) => s.id === squadId);
+        const nextUnits: Record<string, UnitInstance> = {
+          ...st.units,
+          [unitId]: { ...u, officerRank: rankId },
+        };
+        const trimmedAll: string[] = [];
+        const nextSquads = st.squads.map((sq) => {
+          if (sq.leaderUnitId !== unitId) return sq;
+          const trimmed = trimSquadToCaptainCap(sq, nextUnits);
+          trimmedAll.push(...trimmed.removedNames);
+          return trimmed.squad;
+        });
+        const rankDef = getOfficerRankDef(rankId);
+        soundEngine.playSfx('click');
         set({
-          squads: synced,
-          toastMessage: `已任命 ${u.name} 为【${target?.name ?? '小队'}】队长！`,
+          units: nextUnits,
+          squads: nextSquads,
+          toastMessage:
+            trimmedAll.length > 0
+              ? `已将 ${u.name} 封授为【${rankDef.name}】（上限 ${rankDef.maxMembers} 人），超编成员 ${trimmedAll.join('、')} 已安全返回预备营。`
+              : `已免费封授 ${u.name} 为【${rankDef.name}】（带队上限 ${rankDef.maxMembers} 人 · ${rankDef.auraDescription}）！`,
+        });
+      },
+
+      dismissReserveUnit: (unitId, mode) => {
+        const st = get();
+        const u = st.units[unitId];
+        if (!u) return;
+        if (u.isProtagonist) {
+          set({ toastMessage: '★铁誓主角团成员不可遣散！' });
+          return;
+        }
+        const inSquad = st.squads.some((sq) => sq.unitIds.includes(unitId));
+        if (inSquad) {
+          set({ toastMessage: '请先将该成员移出战团返回预备营，再进行遣散整编。' });
+          return;
+        }
+        const cls = classRegistry.get(u.classId);
+        const tier = cls?.tier ?? 1;
+        const nextUnits: Record<string, UnitInstance> = {};
+        for (const [id, item] of Object.entries(st.units)) {
+          if (id !== unitId) nextUnits[id] = item;
+        }
+        if (mode === 'gold') {
+          const goldRefund = Math.round((tier === 3 ? 110 : tier === 2 ? 70 : 40) + u.level * 2.5);
+          soundEngine.playSfx('click');
+          set({
+            units: nextUnits,
+            gold: st.gold + goldRefund,
+            pendingPromotionUnitIds: st.pendingPromotionUnitIds.filter((id) => id !== unitId),
+            toastMessage: `已遣散 ${u.name}，回收军备资金 +${goldRefund} G（其佩戴装备已自动归还军械库）。`,
+          });
+        } else {
+          const xpBook = Math.round((tier === 3 ? 180 : tier === 2 ? 120 : 75) + u.level * 4);
+          const newlyReady: string[] = [];
+          for (const id of Object.keys(nextUnits)) {
+            const res = awardUnitXp(nextUnits[id], xpBook, st.relicIds, st.equipmentInventory);
+            nextUnits[id] = res.unit;
+            if (res.readyToPromote) newlyReady.push(id);
+          }
+          soundEngine.playSfx('click');
+          set({
+            units: nextUnits,
+            pendingPromotionUnitIds: mergePromotionQueue(
+              st.pendingPromotionUnitIds.filter((id) => id !== unitId),
+              newlyReady
+            ),
+            toastMessage: `${u.name} 退居二线担任教官：全军所有现役成员获得 +${xpBook} 实战经验值！`,
+          });
+        }
+      },
+
+      equipItem: (unitId, equipUid) => {
+        const st = get();
+        const u = st.units[unitId];
+        const inst = st.equipmentInventory[equipUid];
+        if (!u || !inst) return;
+        const def = equipmentRegistry.get(inst.defId);
+        if (!def) return;
+
+        const nextUnits: Record<string, UnitInstance> = { ...st.units };
+        // Unequip from previous holder if someone else wore it
+        for (const [otherId, other] of Object.entries(nextUnits)) {
+          if (otherId === unitId) continue;
+          if (other.weaponUid === equipUid || other.accessoryUid === equipUid) {
+            const stripped: UnitInstance = {
+              ...other,
+              weaponUid: other.weaponUid === equipUid ? undefined : other.weaponUid,
+              accessoryUid: other.accessoryUid === equipUid ? undefined : other.accessoryUid,
+            };
+            const s = computeUnitStats(stripped, st.relicIds, undefined, {
+              equipmentByUid: st.equipmentInventory,
+            });
+            nextUnits[otherId] = {
+              ...stripped,
+              maxHp: s.maxHp,
+              currentHp: Math.min(s.maxHp, stripped.currentHp),
+            };
+          }
+        }
+
+        const updated: UnitInstance = {
+          ...u,
+          ...(def.slot === 'weapon' ? { weaponUid: equipUid } : { accessoryUid: equipUid }),
+        };
+        const stats = computeUnitStats(updated, st.relicIds, undefined, {
+          equipmentByUid: st.equipmentInventory,
+        });
+        const hpDiff = Math.max(0, stats.maxHp - u.maxHp);
+        nextUnits[unitId] = {
+          ...updated,
+          maxHp: stats.maxHp,
+          currentHp: Math.min(stats.maxHp, Math.max(1, u.currentHp + hpDiff)),
+        };
+
+        soundEngine.playSfx('click');
+        set({
+          units: nextUnits,
+          toastMessage: `${u.name} 已装备【${def.name}】！`,
+        });
+      },
+
+      unequipItem: (unitId, slot) => {
+        const st = get();
+        const u = st.units[unitId];
+        if (!u) return;
+        const updated: UnitInstance = {
+          ...u,
+          ...(slot === 'weapon' ? { weaponUid: undefined } : { accessoryUid: undefined }),
+        };
+        const stats = computeUnitStats(updated, st.relicIds, undefined, {
+          equipmentByUid: st.equipmentInventory,
+        });
+        set({
+          units: {
+            ...st.units,
+            [unitId]: {
+              ...updated,
+              maxHp: stats.maxHp,
+              currentHp: Math.min(stats.maxHp, updated.currentHp),
+            },
+          },
+          toastMessage: `${u.name} 已卸下${slot === 'weapon' ? '武器' : '饰品'}。`,
+        });
+      },
+
+      autoEquipUnits: (unitIds) => {
+        const st = get();
+        const targets =
+          unitIds && unitIds.length > 0
+            ? unitIds.filter((id) => Boolean(st.units[id]))
+            : st.squads.flatMap((sq) => sq.unitIds);
+        if (targets.length === 0) return;
+
+        const mapping = computeSmartAutoEquip(targets, st.units, st.equipmentInventory);
+        const nextUnits: Record<string, UnitInstance> = { ...st.units };
+        let equippedCount = 0;
+
+        for (const uid of targets) {
+          const u = nextUnits[uid];
+          const assign = mapping[uid];
+          if (!u || !assign) continue;
+          const updated: UnitInstance = {
+            ...u,
+            weaponUid: assign.weaponUid ?? undefined,
+            accessoryUid: assign.accessoryUid ?? undefined,
+          };
+          if (assign.weaponUid) equippedCount++;
+          if (assign.accessoryUid) equippedCount++;
+          const stats = computeUnitStats(updated, st.relicIds, undefined, {
+            equipmentByUid: st.equipmentInventory,
+          });
+          const hpDiff = Math.max(0, stats.maxHp - u.maxHp);
+          nextUnits[uid] = {
+            ...updated,
+            maxHp: stats.maxHp,
+            currentHp: Math.min(stats.maxHp, Math.max(1, u.currentHp + hpDiff)),
+          };
+        }
+
+        soundEngine.playSfx('click');
+        set({
+          units: nextUnits,
+          toastMessage: `一键智能配装完成！已按职业定位自动装配 ${equippedCount} 件武器与饰品。`,
+        });
+      },
+
+      setSquadDoctrine: (squadId, doctrineId) => {
+        const st = get();
+        const doc = doctrineRegistry.get(doctrineId);
+        if (!doc) return;
+        soundEngine.playSfx('click');
+        set({
+          squads: st.squads.map((sq) =>
+            sq.id === squadId ? { ...sq, doctrineId, doctrineLevel: sq.doctrineLevel ?? 1 } : sq
+          ),
+          toastMessage: `战团阵法已切换为【${doc.name}】！`,
+        });
+      },
+
+      upgradeSquadDoctrine: (squadId) => {
+        const st = get();
+        const sq = st.squads.find((s) => s.id === squadId);
+        if (!sq) return;
+        const docId: SquadDoctrineId = sq.doctrineId ?? 'turtle_phalanx';
+        const doc = doctrineRegistry.get(docId);
+        if (!doc) return;
+        const currLv = sq.doctrineLevel ?? 1;
+        if (currLv >= 3) {
+          set({ toastMessage: `【${doc.name}】已达最高等级 Lv.3！` });
+          return;
+        }
+        const cost = currLv === 1 ? doc.upgradeCosts[0] : doc.upgradeCosts[1];
+        if (st.gold < cost) {
+          set({ toastMessage: `升级阵法至 Lv.${currLv + 1} 需要 ${cost} 金币，当前军费不足。` });
+          return;
+        }
+        const nextLv = (currLv + 1) as 2 | 3;
+        soundEngine.playSfx('promote');
+        set({
+          gold: st.gold - cost,
+          squads: st.squads.map((s) =>
+            s.id === squadId ? { ...s, doctrineId: docId, doctrineLevel: nextLv } : s
+          ),
+          toastMessage: `【${sq.name}】的阵法【${doc.name}】已晋升至 Lv.${nextLv}！`,
         });
       },
 
@@ -1454,11 +1856,29 @@ export const useGameStore = create<GameState>()(
         }
 
         const promoted = promoteUnit(unit, targetClassId);
+        const eqStats = computeUnitStats(promoted, st.relicIds, undefined, {
+          equipmentByUid: st.equipmentInventory,
+        });
+        promoted.maxHp = eqStats.maxHp;
+        promoted.currentHp = Math.min(eqStats.maxHp, Math.max(promoted.currentHp, Math.round(eqStats.maxHp * 0.85)));
+
         soundEngine.playSfx('promote');
         set({
           gold: st.gold - cost,
           units: { ...st.units, [unitId]: promoted },
+          pendingPromotionUnitIds: st.pendingPromotionUnitIds.filter((id) => id !== unitId),
           toastMessage: `${promoted.name} 已成功转职为【${targetCls.tier}阶 · ${targetCls.name}】！属性完整保留，等级重置为 Lv.1！`,
+        });
+      },
+
+      dismissPromotionPopup: (unitId) => {
+        const st = get();
+        if (!unitId) {
+          set({ pendingPromotionUnitIds: [] });
+          return;
+        }
+        set({
+          pendingPromotionUnitIds: st.pendingPromotionUnitIds.filter((id) => id !== unitId),
         });
       },
 
@@ -1569,15 +1989,18 @@ export const useGameStore = create<GameState>()(
             st.tacticalMap
           ).length > 0;
         const canCapNow = canSquadCaptureTile(st.tacticalMap, movedSquad);
+        const canInteractFeature = Boolean(getInteractableFeatureForSquad(st.tacticalMap, movedSquad));
+        const canFireBallista =
+          getBallistaTargetsForSquad(st.tacticalMap, movedSquad, allUnits).length > 0;
+        const keepActive = canAttackNow || canCapNow || canInteractFeature || canFireBallista;
 
-        const finalizedSquads =
-          canAttackNow || canCapNow
-            ? nextSquads
-            : nextSquads.map((sq) => (sq.id === squad.id ? { ...sq, hasActed: true } : sq));
+        const finalizedSquads = keepActive
+          ? nextSquads
+          : nextSquads.map((sq) => (sq.id === squad.id ? { ...sq, hasActed: true } : sq));
 
         set({
           squads: finalizedSquads,
-          selectedSquadId: canAttackNow || canCapNow ? squad.id : null,
+          selectedSquadId: keepActive ? squad.id : null,
           tacticalMap: {
             ...st.tacticalMap,
             battleLog: [
@@ -1597,7 +2020,12 @@ export const useGameStore = create<GameState>()(
 
         const tile = st.tacticalMap.tiles[squad.mapY][squad.mapX];
         const terrain = terrainRegistry.get(tile.terrain);
-        const goldGain = tile.captureGold ?? (tile.terrain === 'village' ? 55 : 0);
+        let captureBonusPct = 0;
+        for (const rId of st.relicIds) {
+          captureBonusPct += relicRegistry.get(rId)?.modifiers.captureGoldBonusPct ?? 0;
+        }
+        const baseGold = tile.captureGold ?? (tile.terrain === 'village' ? 55 : 0);
+        const goldGain = Math.round(baseGold * (1 + captureBonusPct / 100));
 
         const nextTiles = st.tacticalMap.tiles.map((row, y) =>
           y !== squad.mapY
@@ -1660,6 +2088,161 @@ export const useGameStore = create<GameState>()(
         });
       },
 
+      interactFeatureWithSelectedSquad: () => {
+        const st = get();
+        if (!st.tacticalMap || st.tacticalMap.phase !== 'player' || !st.selectedSquadId) return;
+        const squad = st.squads.find((s) => s.id === st.selectedSquadId);
+        if (!squad || squad.hasActed) return;
+        const feat = getInteractableFeatureForSquad(st.tacticalMap, squad);
+        if (!feat) return;
+
+        const rng = new SeededRNG(
+          st.runSeed + st.tacticalMap.turn * 131 + feat.x * 19 + feat.y * 53
+        );
+        let nextGold = st.gold;
+        let nextRelics = [...st.relicIds];
+        let nextEq = { ...st.equipmentInventory };
+        let logMsg = '';
+        let keepSelected = false;
+
+        const nextFeatures = (st.tacticalMap.features ?? []).map((f) => {
+          if (f.id !== feat.id) return f;
+          if (f.type === 'treasure_chest') {
+            const roll = rng.int(1, 100);
+            if (roll <= 62) {
+              const eqIds = pickWeightedEquipmentIds(rng, st.act, st.tacticalMap!.battleType !== 'skirmish', 1);
+              const def = eqIds[0] ? equipmentRegistry.get(eqIds[0]) : undefined;
+              if (def) {
+                const inst = makeEquipmentInstance(def.id);
+                nextEq[inst.uid] = inst;
+                const bonusG = 35 + st.act * 10;
+                nextGold += bonusG;
+                logMsg = `【${squad.name}】开启战场宝箱！获得军械【${def.name}】与 +${bonusG} G！`;
+              }
+            } else if (roll <= 85) {
+              const unowned = relicRegistry.getAll().filter((r) => !nextRelics.includes(r.id));
+              if (unowned.length > 0) {
+                const r = rng.pick(unowned);
+                nextRelics.push(r.id);
+                logMsg = `【${squad.name}】开启战场宝箱！发现失落遗物【${r.name}】！`;
+              }
+            }
+            if (!logMsg) {
+              const bigGold = 90 + st.act * 25;
+              nextGold += bigGold;
+              logMsg = `【${squad.name}】开启军需宝箱，缴获军费 +${bigGold} G！`;
+            }
+            return { ...f, opened: true };
+          }
+          if (f.type === 'enemy_barracks') {
+            const bonusG = 75 + st.act * 18;
+            nextGold += bonusG;
+            const eqIds = pickWeightedEquipmentIds(rng, st.act, true, 1);
+            const def = eqIds[0] ? equipmentRegistry.get(eqIds[0]) : undefined;
+            if (def) {
+              const inst = makeEquipmentInstance(def.id);
+              nextEq[inst.uid] = inst;
+              logMsg = `【${squad.name}】彻底摧毁【${f.label}】！敌军无法再从此出兵，缴获【${def.name}】与 +${bonusG} G！`;
+            } else {
+              logMsg = `【${squad.name}】彻底摧毁【${f.label}】！缴获军费 +${bonusG} G！`;
+            }
+            return { ...f, destroyed: true, owner: 'player' as const };
+          }
+          // ballista_tower capture
+          logMsg = `【${squad.name}】成功夺取【${f.label}】控制权！现在可直接向 2~5 格内敌军倾泻弩炮齐射！`;
+          keepSelected = true;
+          return { ...f, owner: 'player' as const, usedThisTurn: false };
+        });
+
+        const nextSquads = keepSelected
+          ? st.squads
+          : st.squads.map((sq) =>
+              sq.id === squad.id ? { ...sq, hasMoved: true, hasActed: true } : sq
+            );
+
+        soundEngine.playSfx('victory');
+        set({
+          gold: nextGold,
+          relicIds: nextRelics,
+          equipmentInventory: nextEq,
+          squads: nextSquads,
+          selectedSquadId: keepSelected ? squad.id : null,
+          tacticalMap: {
+            ...st.tacticalMap,
+            features: nextFeatures,
+            battleLog: [...st.tacticalMap.battleLog.slice(-18), logMsg],
+          },
+          toastMessage: logMsg,
+        });
+      },
+
+      fireBallistaAtEnemy: (targetSquadId) => {
+        const st = get();
+        if (!st.tacticalMap || st.tacticalMap.phase !== 'player' || !st.selectedSquadId) return;
+        const squad = st.squads.find((s) => s.id === st.selectedSquadId);
+        if (!squad || squad.hasActed) return;
+
+        const allUnits = { ...st.units, ...st.tacticalMap.enemyUnits };
+        const validTargets = getBallistaTargetsForSquad(st.tacticalMap, squad, allUnits);
+        if (!validTargets.includes(targetSquadId)) return;
+
+        const targetSquad = st.tacticalMap.enemySquads.find((e) => e.id === targetSquadId);
+        if (!targetSquad) return;
+
+        const nextEnemyUnits = { ...st.tacticalMap.enemyUnits };
+        let totalDmg = 0;
+        let killed = 0;
+        for (const uid of targetSquad.unitIds) {
+          const eu = nextEnemyUnits[uid];
+          if (!eu || eu.currentHp <= 0) continue;
+          const dmg = Math.max(12, Math.round(eu.maxHp * 0.24));
+          const nextHp = Math.max(0, eu.currentHp - dmg);
+          totalDmg += eu.currentHp - nextHp;
+          if (nextHp === 0) killed++;
+          nextEnemyUnits[uid] = { ...eu, currentHp: nextHp };
+        }
+
+        const nextFeatures = (st.tacticalMap.features ?? []).map((f) =>
+          f.type === 'ballista_tower' && f.x === squad.mapX && f.y === squad.mapY
+            ? { ...f, usedThisTurn: true }
+            : f
+        );
+        const nextSquads = st.squads.map((sq) =>
+          sq.id === squad.id ? { ...sq, hasMoved: true, hasActed: true } : sq
+        );
+
+        const logMsg = `【${squad.name}】操控攻城弩炮轰击【${targetSquad.name}】，造成 ${totalDmg} 点齐射伤害${
+          killed > 0 ? `并击溃 ${killed} 名敌兵` : ''
+        }！`;
+
+        const nextMap: TacticalMapState = {
+          ...st.tacticalMap,
+          enemyUnits: nextEnemyUnits,
+          features: nextFeatures,
+          battleLog: [...st.tacticalMap.battleLog.slice(-18), logMsg],
+        };
+
+        soundEngine.playSfx('heavy_impact');
+        const postAllUnits = { ...st.units, ...nextEnemyUnits };
+        const status = checkTacticalVictory(nextMap, nextSquads, postAllUnits);
+        if (status === 'victory') {
+          set({
+            squads: nextSquads,
+            tacticalMap: nextMap,
+            selectedSquadId: null,
+          });
+          completeTacticalVictory(get, set);
+          return;
+        }
+
+        set({
+          squads: nextSquads,
+          tacticalMap: nextMap,
+          selectedSquadId: null,
+          toastMessage: logMsg,
+        });
+      },
+
       waitSelectedSquad: () => {
         const st = get();
         if (!st.tacticalMap || !st.selectedSquadId) return;
@@ -1706,6 +2289,7 @@ export const useGameStore = create<GameState>()(
           defenderSquad: defender,
           unitsById: allUnits,
           playerRelicIds: st.relicIds,
+          equipmentByUid: st.equipmentInventory,
           enemyAffixes: st.tacticalMap.affixes,
           attackerTerrain: atkTerrain,
           defenderTerrain: defTerrain,
@@ -1722,12 +2306,14 @@ export const useGameStore = create<GameState>()(
 
         const nextPlayerUnits = { ...st.units };
         const nextEnemyUnits = { ...st.tacticalMap.enemyUnits };
+        const newlyReady: string[] = [];
 
         for (const snap of result.finalUnits) {
           if (snap.faction === 'player' && nextPlayerUnits[snap.unitId]) {
             const base = { ...nextPlayerUnits[snap.unitId], currentHp: snap.hp };
-            const { unit: leveled } = awardUnitXp(base, result.xpEarned, st.relicIds);
-            nextPlayerUnits[snap.unitId] = leveled;
+            const res = awardUnitXp(base, result.xpEarned, st.relicIds, st.equipmentInventory);
+            nextPlayerUnits[snap.unitId] = res.unit;
+            if (res.readyToPromote) newlyReady.push(snap.unitId);
           } else if (snap.faction === 'enemy' && nextEnemyUnits[snap.unitId]) {
             nextEnemyUnits[snap.unitId] = {
               ...nextEnemyUnits[snap.unitId],
@@ -1735,6 +2321,8 @@ export const useGameStore = create<GameState>()(
             };
           }
         }
+
+        const mergedPromo = mergePromotionQueue(st.pendingPromotionUnitIds, newlyReady);
 
         const nextSquads = st.squads.map((sq) =>
           sq.id === result.attackerSquadId ? { ...sq, hasMoved: true, hasActed: true } : sq
@@ -1760,6 +2348,7 @@ export const useGameStore = create<GameState>()(
             tacticalMap: nextMap,
             activeBattleResult: null,
             pendingEnemyTurn: null,
+            pendingPromotionUnitIds: mergedPromo,
           });
           completeTacticalVictory(get, set);
           return;
@@ -1785,6 +2374,7 @@ export const useGameStore = create<GameState>()(
           tacticalMap: nextMap,
           activeBattleResult: null,
           selectedSquadId: null,
+          pendingPromotionUnitIds: mergedPromo,
         });
 
         if (pending && pending.remainingEnemyIds.length > 0) {
@@ -1844,11 +2434,39 @@ export const useGameStore = create<GameState>()(
         });
       },
 
+      claimEquipmentReward: (defId) => {
+        const st = get();
+        if (!st.victoryReward || st.victoryReward.claimedEquipment) return;
+        const def = equipmentRegistry.get(defId);
+        if (!def) return;
+        const inst = makeEquipmentInstance(def.id);
+        set({
+          equipmentInventory: { ...st.equipmentInventory, [inst.uid]: inst },
+          victoryReward: { ...st.victoryReward, claimedEquipment: true },
+          toastMessage: `获得战利品军械【${def.name}】！已收入军械库。`,
+        });
+      },
+
       proceedAfterVictoryReward: () => {
         const st = get();
         const isStoryFinale = st.victoryReward?.isActBoss ?? false;
 
         if (isStoryFinale) {
+          if (st.isEndlessMode || st.act > TOTAL_CAMPAIGN_ACTS) {
+            const nextAct = st.act + 1;
+            const nextCampaign = generateChapterCampaign(nextAct, st.runSeed);
+            set({
+              act: nextAct,
+              isEndlessMode: true,
+              chapterCampaign: nextCampaign,
+              activeStepIndex: null,
+              interludeFullCampDone: false,
+              victoryReward: null,
+              screen: 'campaign',
+              toastMessage: `已深入无尽深渊第 ${nextAct} 幕！全军继续征战！`,
+            });
+            return;
+          }
           const postStory = CHAPTER_STORY_SCRIPTS[st.act]?.postStoryBattle;
           const afterAction: PostStoryAction =
             st.act >= TOTAL_CAMPAIGN_ACTS ? 'campaign_victory' : 'advance_chapter';
@@ -1886,14 +2504,44 @@ export const useGameStore = create<GameState>()(
         }
       },
 
+      enterEndlessExpedition: () => {
+        const st = get();
+        const nextAct = Math.max(TOTAL_CAMPAIGN_ACTS + 1, st.act + 1);
+        const nextCampaign = generateChapterCampaign(nextAct, st.runSeed);
+        // Full heal army before stepping into the Endless Abyss
+        const nextUnits: Record<string, UnitInstance> = {};
+        for (const [id, u] of Object.entries(st.units)) {
+          const stats = computeUnitStats(u, st.relicIds, undefined, {
+            equipmentByUid: st.equipmentInventory,
+          });
+          nextUnits[id] = { ...u, maxHp: stats.maxHp, currentHp: stats.maxHp };
+        }
+        soundEngine.playSfx('victory');
+        set({
+          hasActiveRun: true,
+          isEndlessMode: true,
+          act: nextAct,
+          units: nextUnits,
+          chapterCampaign: nextCampaign,
+          activeStepIndex: null,
+          interludeFullCampDone: false,
+          victoryReward: null,
+          tacticalMap: null,
+          screen: 'campaign',
+          toastMessage: `欢迎踏入无尽深渊远征（第 ${nextAct} 幕）！三阶职业晋升与 9 人铁誓大将军满编全面解锁！`,
+        });
+      },
+
       exportSaveJson: () => {
         const st = get();
         const payload = {
-          version: 3,
+          version: 4,
           runSeed: st.runSeed,
           act: st.act,
+          isEndlessMode: st.isEndlessMode,
           gold: st.gold,
           relicIds: st.relicIds,
+          equipmentInventory: st.equipmentInventory,
           protagonistJoinStep: st.protagonistJoinStep ?? 0,
           units: st.units,
           squads: st.squads,
@@ -1911,14 +2559,17 @@ export const useGameStore = create<GameState>()(
             hasActiveRun: true,
             runSeed: data.runSeed ?? 202607,
             act: data.act ?? 1,
+            isEndlessMode: Boolean(data.isEndlessMode || (data.act ?? 1) > TOTAL_CAMPAIGN_ACTS),
             gold: data.gold ?? 130,
             relicIds: data.relicIds ?? [],
+            equipmentInventory: data.equipmentInventory ?? {},
             protagonistJoinStep: data.protagonistJoinStep ?? 4,
             units: data.units,
             squads: syncSquadAutoNames(data.squads, data.units),
             chapterCampaign: data.chapterCampaign,
             tacticalMap: null,
             activeBattleResult: null,
+            pendingPromotionUnitIds: [],
             screen: 'campaign',
             toastMessage: '存档导入成功！',
           });
@@ -1938,8 +2589,11 @@ export const useGameStore = create<GameState>()(
         audioMuted: state.audioMuted,
         runSeed: state.runSeed,
         act: state.act,
+        isEndlessMode: state.isEndlessMode,
         gold: state.gold,
         relicIds: state.relicIds,
+        equipmentInventory: state.equipmentInventory,
+        pendingPromotionUnitIds: state.pendingPromotionUnitIds,
         protagonistJoinStep: state.protagonistJoinStep,
         units: state.units,
         squads: state.squads,
@@ -1956,6 +2610,15 @@ export const useGameStore = create<GameState>()(
           if (!DIFFICULTY_CONFIGS[state.difficulty]) {
             state.difficulty = 'standard';
           }
+          if (!state.equipmentInventory) {
+            state.equipmentInventory = {};
+          }
+          if (!Array.isArray(state.pendingPromotionUnitIds)) {
+            state.pendingPromotionUnitIds = [];
+          }
+          if (typeof state.isEndlessMode !== 'boolean') {
+            state.isEndlessMode = (state.act ?? 1) > TOTAL_CAMPAIGN_ACTS;
+          }
           if (Array.isArray(state.squads) && state.units) {
             state.squads = syncSquadAutoNames(state.squads, state.units);
           }
@@ -1970,6 +2633,64 @@ export const useGameStore = create<GameState>()(
   )
 );
 
+// -------------------- Squad Rank Cap & Promotion Queue Helpers --------------------
+function mergePromotionQueue(existing: readonly string[], newlyReady: readonly string[]): string[] {
+  if (newlyReady.length === 0) return [...existing];
+  const seen = new Set(existing);
+  const out = [...existing];
+  for (const id of newlyReady) {
+    if (!seen.has(id)) {
+      seen.add(id);
+      out.push(id);
+    }
+  }
+  return out;
+}
+
+function pickBestLeaderFromIds(ids: readonly string[], unitsById: Record<string, UnitInstance>): string {
+  if (ids.length === 0) return '';
+  const sorted = [...ids].sort((a, b) => {
+    const ua = unitsById[a];
+    const ub = unitsById[b];
+    const rDiff =
+      getOfficerRankDef(ub?.officerRank).order - getOfficerRankDef(ua?.officerRank).order;
+    if (rDiff !== 0) return rDiff;
+    const pDiff = Number(Boolean(ub?.isProtagonist)) - Number(Boolean(ua?.isProtagonist));
+    if (pDiff !== 0) return pDiff;
+    return (ub?.level ?? 0) - (ua?.level ?? 0);
+  });
+  return sorted[0];
+}
+
+function trimSquadToCaptainCap(
+  squad: Squad,
+  unitsById: Record<string, UnitInstance>
+): { squad: Squad; removedNames: string[] } {
+  const maxMembers = getSquadMaxMembers(squad, unitsById);
+  if (squad.unitIds.length <= maxMembers) {
+    return { squad, removedNames: [] };
+  }
+  const kept: string[] = [];
+  if (squad.leaderUnitId && squad.unitIds.includes(squad.leaderUnitId)) {
+    kept.push(squad.leaderUnitId);
+  }
+  for (const uid of squad.unitIds) {
+    if (uid === squad.leaderUnitId) continue;
+    if (kept.length < maxMembers) {
+      kept.push(uid);
+    }
+  }
+  const keptSet = new Set(kept);
+  const removedNames: string[] = [];
+  for (const uid of squad.unitIds) {
+    if (!keptSet.has(uid) && unitsById[uid]) {
+      removedNames.push(unitsById[uid].name);
+      unitsById[uid] = { ...unitsById[uid], row: undefined, col: undefined };
+    }
+  }
+  return { squad: { ...squad, unitIds: kept }, removedNames };
+}
+
 // -------------------- Victory Settlement Helper --------------------
 function completeTacticalVictory(
   get: () => GameState,
@@ -1978,8 +2699,12 @@ function completeTacticalVictory(
   const st = get();
   if (!st.tacticalMap) return;
 
+  const customCfg = getCustomDifficultyConfig();
   const nextPlayerUnits: Record<string, UnitInstance> = { ...st.units };
-  let healPct = DIFFICULTY_CONFIGS[st.difficulty].postBattleHealPct;
+  let healPct =
+    customCfg?.enabled && typeof customCfg.postBattleHealOverride === 'number'
+      ? customCfg.postBattleHealOverride
+      : DIFFICULTY_CONFIGS[st.difficulty].postBattleHealPct;
   let goldBonusPct = 0;
   for (const rId of st.relicIds) {
     const r = relicRegistry.get(rId);
@@ -2019,18 +2744,28 @@ function completeTacticalVictory(
       )
     : {
         gold: 100,
-        xpPerUnit: 120,
+        xpPerUnit: 85,
         recruitChoices: [],
         relicChoices: [],
+        equipmentChoices: [],
         claimedRecruit: true,
         claimedRelic: true,
+        claimedEquipment: true,
         isActBoss: false,
+        isEndlessChapter: st.isEndlessMode,
       };
 
+  const newlyReady: string[] = [];
   if (reward.xpPerUnit > 0) {
     for (const uid of Object.keys(nextPlayerUnits)) {
-      const { unit: leveled } = awardUnitXp(nextPlayerUnits[uid], reward.xpPerUnit, st.relicIds);
-      nextPlayerUnits[uid] = leveled;
+      const res = awardUnitXp(
+        nextPlayerUnits[uid],
+        reward.xpPerUnit,
+        st.relicIds,
+        st.equipmentInventory
+      );
+      nextPlayerUnits[uid] = res.unit;
+      if (res.readyToPromote) newlyReady.push(uid);
     }
   }
 
@@ -2070,7 +2805,8 @@ function completeTacticalVictory(
     }
   }
 
-  reward.gold = Math.round(reward.gold * (1 + goldBonusPct / 100));
+  const customGoldMult = customCfg?.enabled ? customCfg.goldMult ?? 1.0 : 1.0;
+  reward.gold = Math.round(reward.gold * (1 + goldBonusPct / 100) * customGoldMult);
 
   soundEngine.playSfx('victory');
   set({
@@ -2082,6 +2818,7 @@ function completeTacticalVictory(
     gold: st.gold + reward.gold,
     protagonistJoinStep: nextJoinStep,
     victoryReward: reward,
+    pendingPromotionUnitIds: mergePromotionQueue(st.pendingPromotionUnitIds, newlyReady),
     screen: 'victory_reward',
   });
 }
@@ -2212,6 +2949,64 @@ function finishEnemyPhase(
     return wave;
   });
 
+  // Reset ballista towers for the new turn & spawn patrols from undestroyed enemy barracks!
+  const nextFeatures = (st.tacticalMap.features ?? []).map((feat, fIdx) => {
+    if (feat.type === 'ballista_tower') {
+      return { ...feat, usedThisTurn: false };
+    }
+    if (feat.type === 'enemy_barracks' && !feat.destroyed) {
+      const interval = feat.spawnInterval ?? 3;
+      const lastTurn = feat.lastSpawnTurn ?? 0;
+      const aliveEnemyCount = nextEnemySquads.filter(
+        (e) => getSquadHpSummary(e, { ...nextUnits, ...nextEnemyUnits }).aliveCount > 0
+      ).length;
+      if (nextTurn - lastTurn >= interval && aliveEnemyCount < 14) {
+        const chapter = st.tacticalMap!.chapter;
+        const unitCount = Math.min(6, Math.max(2, 2 + Math.floor(chapter / 2)));
+        const patrolClasses =
+          chapter >= 4
+            ? ['grave_knight', 'ash_executioner', 'cult_arcanist', 'blood_archer', 'dread_outrider', 'plague_alchemist']
+            : ['bone_pikeman', 'raider_bandit', 'poacher_crossbow', 'heretic_preacher'];
+        const barrackWave: ReinforcementWave = {
+          turn: nextTurn,
+          announcement: `敌军【${feat.label}】派出一支巡逻战团！（进驻该格可彻底摧毁）`,
+          triggered: false,
+          enemies: [
+            {
+              squadName: `${feat.label}巡逻队`,
+              mapX: feat.x,
+              mapY: feat.y,
+              units: Array.from({ length: unitCount }, (_, idx) => ({
+                classId: patrolClasses[idx % patrolClasses.length],
+                level: Math.max(1, Math.min(35, chapter * 4)),
+                row: (idx % 3) as GridRow,
+                col: (idx < Math.ceil(unitCount / 2) ? 0 : 2) as GridCol,
+              })),
+            },
+          ],
+        };
+        const spawned = spawnReinforcementWave(
+          st.tacticalMap!,
+          barrackWave,
+          st.difficulty,
+          200 + nextTurn * 10 + fIdx,
+          occupied
+        );
+        if (spawned.enemySquads.length > 0) {
+          nextEnemySquads = [...nextEnemySquads, ...spawned.enemySquads];
+          nextEnemyUnits = { ...nextEnemyUnits, ...spawned.enemyUnits };
+          nextBattleLog.push(`🏰 ${barrackWave.announcement}`);
+          if (!reinfBannerText) {
+            reinfBannerText = barrackWave.announcement;
+            reinfFocus = { x: spawned.enemySquads[0].mapX, y: spawned.enemySquads[0].mapY };
+          }
+          return { ...feat, lastSpawnTurn: nextTurn };
+        }
+      }
+    }
+    return feat;
+  });
+
   nextBattleLog.push(`══ 第 ${nextTurn} 回合 · 我军阶段 ══`);
 
   const nextMap: TacticalMapState = {
@@ -2221,6 +3016,7 @@ function finishEnemyPhase(
     enemySquads: nextEnemySquads,
     enemyUnits: nextEnemyUnits,
     reinforcements: nextReinforcements,
+    features: nextFeatures,
     battleLog: nextBattleLog,
   };
 

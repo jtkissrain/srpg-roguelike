@@ -2,8 +2,24 @@
 // Pure Stat & Status Modifiers Calculator
 // ============================================================================
 
-import type { BaseStats, CombatStatusInstance, RelicDef, StatusId, TerrainDef, UnitInstance } from './types';
-import { classRegistry, relicRegistry } from './registries';
+import type {
+  BaseStats,
+  CombatStatusInstance,
+  EquipmentInstance,
+  OfficerRankId,
+  RelicDef,
+  SquadDoctrineId,
+  StatusId,
+  TerrainDef,
+  UnitInstance,
+} from './types';
+import {
+  classRegistry,
+  doctrineRegistry,
+  equipmentRegistry,
+  relicRegistry,
+} from './registries';
+import { getOfficerRankDef } from '../data/ranks';
 
 export interface StatusMeta {
   id: StatusId;
@@ -93,21 +109,31 @@ export const STATUS_METADATA: Record<StatusId, StatusMeta> = {
   },
 };
 
+export interface ComputeStatsOptions {
+  equipmentByUid?: Record<string, EquipmentInstance>;
+  captainRankId?: OfficerRankId;
+  doctrineId?: SquadDoctrineId;
+  doctrineLevel?: 1 | 2 | 3;
+}
+
 export function computeUnitStats(
   unit: UnitInstance,
   relicIds: readonly string[] = [],
-  terrain?: TerrainDef
+  terrain?: TerrainDef,
+  options?: ComputeStatsOptions
 ): BaseStats {
   const cls = classRegistry.getOrThrow(unit.classId);
   const lvlBonus = Math.max(0, unit.level - 1);
+  // Scaled per-level growth for 20 / 40 / 60 level caps so 117 total levels grow smoothly without overflow
+  const tierGrowthScale = cls.tier === 1 ? 1.0 : cls.tier === 2 ? 0.68 : 0.56;
 
   const stats: BaseStats = {
-    maxHp: Math.round(cls.baseStats.maxHp + cls.growth.maxHp * lvlBonus),
-    atk: Math.round(cls.baseStats.atk + cls.growth.atk * lvlBonus),
-    mag: Math.round(cls.baseStats.mag + cls.growth.mag * lvlBonus),
-    def: Math.round(cls.baseStats.def + cls.growth.def * lvlBonus),
-    res: Math.round(cls.baseStats.res + cls.growth.res * lvlBonus),
-    spd: Math.round(cls.baseStats.spd + cls.growth.spd * lvlBonus),
+    maxHp: Math.round(cls.baseStats.maxHp + cls.growth.maxHp * tierGrowthScale * lvlBonus),
+    atk: Math.round(cls.baseStats.atk + cls.growth.atk * tierGrowthScale * lvlBonus),
+    mag: Math.round(cls.baseStats.mag + cls.growth.mag * tierGrowthScale * lvlBonus),
+    def: Math.round(cls.baseStats.def + cls.growth.def * tierGrowthScale * lvlBonus),
+    res: Math.round(cls.baseStats.res + cls.growth.res * tierGrowthScale * lvlBonus),
+    spd: Math.round(cls.baseStats.spd + cls.growth.spd * tierGrowthScale * lvlBonus),
     crit: cls.baseStats.crit,
     acc: cls.baseStats.acc,
     eva: cls.baseStats.eva,
@@ -124,20 +150,92 @@ export function computeUnitStats(
     }
   }
 
-  for (const rId of relicIds) {
-    const relic: RelicDef | undefined = relicRegistry.get(rId);
-    if (!relic?.modifiers.statBonus) continue;
-    for (const key of Object.keys(relic.modifiers.statBonus) as Array<keyof BaseStats>) {
-      const v = relic.modifiers.statBonus[key];
-      if (typeof v === 'number') {
-        stats[key] += v;
+  // Personal Equipment (Weapon + Accessory)
+  if (options?.equipmentByUid) {
+    for (const uid of [unit.weaponUid, unit.accessoryUid]) {
+      if (!uid) continue;
+      const inst = options.equipmentByUid[uid];
+      const def = inst ? equipmentRegistry.get(inst.defId) : undefined;
+      if (!def?.statBonus) continue;
+      for (const key of Object.keys(def.statBonus) as Array<keyof BaseStats>) {
+        const v = def.statBonus[key];
+        if (typeof v === 'number') {
+          stats[key] += v;
+        }
       }
     }
   }
 
+  // Global Relics (flat bonuses + role-specific bonuses + terrain defense multiplier)
+  let terrainDefMult = 1.0;
+  for (const rId of relicIds) {
+    const relic: RelicDef | undefined = relicRegistry.get(rId);
+    if (!relic) continue;
+    if (relic.modifiers.statBonus) {
+      for (const key of Object.keys(relic.modifiers.statBonus) as Array<keyof BaseStats>) {
+        const v = relic.modifiers.statBonus[key];
+        if (typeof v === 'number') {
+          stats[key] += v;
+        }
+      }
+    }
+    if (relic.modifiers.roleStatBonus && relic.modifiers.roleStatBonus.role === cls.role) {
+      const rs = relic.modifiers.roleStatBonus.stats;
+      for (const key of Object.keys(rs) as Array<keyof BaseStats>) {
+        const v = rs[key];
+        if (typeof v === 'number') {
+          stats[key] += v;
+        }
+      }
+    }
+    if (relic.modifiers.terrainDefMult && relic.modifiers.terrainDefMult > terrainDefMult) {
+      terrainDefMult = relic.modifiers.terrainDefMult;
+    }
+  }
+
+  // Captain Officer Rank Command Aura
+  if (options?.captainRankId) {
+    const rank = getOfficerRankDef(options.captainRankId);
+    const a = rank.aura;
+    const allPct = a.allStatsPct ?? 0;
+    const hpPct = (a.hpPct ?? 0) + allPct;
+    const atkMagPct = (a.atkMagPct ?? 0) + allPct;
+    const defResPct = (a.defResPct ?? 0) + allPct;
+    if (hpPct > 0) stats.maxHp = Math.round(stats.maxHp * (1 + hpPct / 100));
+    if (atkMagPct > 0) {
+      stats.atk = Math.round(stats.atk * (1 + atkMagPct / 100));
+      stats.mag = Math.round(stats.mag * (1 + atkMagPct / 100));
+    }
+    if (defResPct > 0) {
+      stats.def = Math.round(stats.def * (1 + defResPct / 100));
+      stats.res = Math.round(stats.res * (1 + defResPct / 100));
+    }
+    if (allPct > 0) stats.spd = Math.round(stats.spd * (1 + allPct / 100));
+    if (a.spdBonus) stats.spd += a.spdBonus;
+  }
+
+  // Squad Doctrine Aura (Lv.1..3)
+  if (options?.doctrineId) {
+    const doc = doctrineRegistry.get(options.doctrineId);
+    const lvlIdx = Math.max(0, Math.min(2, (options.doctrineLevel ?? 1) - 1));
+    const mod = doc?.levels[lvlIdx];
+    if (mod) {
+      if (mod.defResPct) {
+        stats.def = Math.round(stats.def * (1 + mod.defResPct / 100));
+        stats.res = Math.round(stats.res * (1 + mod.defResPct / 100));
+      }
+      if (mod.atkPct) stats.atk = Math.round(stats.atk * (1 + mod.atkPct / 100));
+      if (mod.magPct) stats.mag = Math.round(stats.mag * (1 + mod.magPct / 100));
+      if (mod.spdPct) stats.spd = Math.round(stats.spd * (1 + mod.spdPct / 100));
+      if (mod.critBonus) stats.crit += mod.critBonus;
+      if (mod.evaBonus) stats.eva += mod.evaBonus;
+    }
+  }
+
   if (terrain) {
-    stats.def += terrain.defBonus;
-    stats.res += Math.floor(terrain.defBonus * 0.6);
+    const defGain = Math.round(terrain.defBonus * terrainDefMult);
+    stats.def += defGain;
+    stats.res += Math.floor(defGain * 0.6);
     stats.eva += terrain.evaBonus;
   }
 
@@ -175,8 +273,8 @@ export function applyStatusModifiers(base: BaseStats, statuses: readonly CombatS
 
 export const TIER_MAX_LEVEL: Record<1 | 2 | 3, number> = {
   1: 20,
-  2: 20,
-  3: 20,
+  2: 40,
+  3: 60,
 };
 
 export function getClassMaxLevel(classId: string): number {
@@ -186,5 +284,5 @@ export function getClassMaxLevel(classId: string): number {
 }
 
 export function xpNeededForLevel(level: number): number {
-  return Math.round(52 + (level - 1) * 14);
+  return Math.round(65 + (level - 1) * 20);
 }

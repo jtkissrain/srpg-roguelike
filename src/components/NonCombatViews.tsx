@@ -12,7 +12,7 @@ import {
   Trophy,
   Users,
 } from 'lucide-react';
-import { classRegistry, relicRegistry } from '../engine/registries';
+import { classRegistry, equipmentRegistry, relicRegistry } from '../engine/registries';
 import { TOTAL_CAMPAIGN_ACTS } from '../engine/campaignGenerator';
 import { computeUnitStats } from '../engine/statCalculator';
 import { getPortraitDataUrlSync } from '../pixi/textureLoader';
@@ -55,9 +55,9 @@ export const CampView: React.FC = () => {
             className="panel-stone hover:border-[#fbbf24] p-5 rounded-lg transition cursor-pointer group"
           >
             <Shield className="w-6 h-6 text-[#fbbf24] mb-2 group-hover:scale-110 transition" />
-            <div className="font-bold text-base text-[#f6ebd4]">战地特训演练（全军 +160 XP）</div>
+            <div className="font-bold text-base text-[#f6ebd4]">战地特训演练（全军 +130 XP）</div>
             <p className="text-xs text-[#b8a990] mt-1">
-              全体在营成员立即获得 +160 实战经验值（受经验遗物加成），加速突破满级与转职高阶！
+              全体在营成员立即获得 +130 实战经验值（受经验遗物加成），加速突破满级与转职高阶！
             </p>
           </button>
         </div>
@@ -90,7 +90,7 @@ export const MerchantView: React.FC = () => {
             <div>
               <h2 className="text-2xl font-bold text-[#f6ebd4]">黑市行商与佣兵马车</h2>
               <p className="text-xs text-[#a8997e]">
-                招募精锐新兵种或购置古老遗物强化全军战力（每处黑市提供 3 名佣兵 + 3 件遗物）
+                招募精锐新兵种、购置古老遗物与强力个人军械（每处黑市提供 3 名佣兵 + 3 件遗物 + 3 件军械装备）
               </p>
             </div>
           </div>
@@ -180,6 +180,37 @@ export const MerchantView: React.FC = () => {
               );
             }
 
+            if (offer.kind === 'equipment' && offer.equipmentDefId) {
+              const eq = equipmentRegistry.get(offer.equipmentDefId);
+              if (!eq) return null;
+              const style = RELIC_RARITY_STYLES[eq.rarity];
+              return (
+                <div
+                  key={offer.id}
+                  className={`panel-stone rounded-lg p-4 flex flex-col justify-between gap-3 border ${style.borderClass}`}
+                >
+                  <div>
+                    <div className={`text-[10px] uppercase tracking-wider font-display font-bold ${style.textClass}`}>
+                      {eq.slot === 'weapon' ? '⚔ 主武器' : '💍 随身饰品'} · {style.shortLabel}
+                    </div>
+                    <div className={`font-bold text-base mt-1 ${style.textClass}`}>
+                      {eq.name}
+                    </div>
+                    <p className="text-xs text-[#c8baa0] mt-1.5 leading-relaxed">
+                      {eq.description}
+                    </p>
+                  </div>
+                  <button
+                    disabled={!canBuy}
+                    onClick={() => buyShopOffer(offer.id)}
+                    className="btn-gold w-full py-2 rounded text-xs font-bold cursor-pointer"
+                  >
+                    {offer.purchased ? '已购入' : `购置军械 · ${offer.price} G`}
+                  </button>
+                </div>
+              );
+            }
+
             return null;
           })}
         </div>
@@ -247,7 +278,7 @@ export const ShrineView: React.FC = () => {
           onClick={chooseShrineBlessingHeal}
           className="btn-iron px-6 py-2.5 rounded text-sm font-semibold cursor-pointer"
         >
-          或接受英灵祈福：全军回复满血并获得 +140 经验值
+          或接受英灵祈福：全军回复满血并获得 +115 经验值
         </button>
       </div>
     </div>
@@ -259,6 +290,7 @@ export const VictoryRewardView: React.FC = () => {
   const reward = useGameStore((s) => s.victoryReward);
   const claimRecruitReward = useGameStore((s) => s.claimRecruitReward);
   const claimRelicReward = useGameStore((s) => s.claimRelicReward);
+  const claimEquipmentReward = useGameStore((s) => s.claimEquipmentReward);
   const proceedAfterVictoryReward = useGameStore((s) => s.proceedAfterVictoryReward);
   const setShowBarracks = useGameStore((s) => s.setShowBarracks);
 
@@ -439,6 +471,36 @@ export const VictoryRewardView: React.FC = () => {
           </div>
         )}
 
+        {/* Personal Equipment Choice */}
+        {reward.equipmentChoices && reward.equipmentChoices.length > 0 && (
+          <div className="mb-6">
+            <div className="text-xs uppercase tracking-widest text-[#d4af37] font-display mb-2.5">
+              战利品个人军械（三选一） {reward.claimedEquipment && '· 已领取'}
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+              {reward.equipmentChoices.map((eqId) => {
+                const eq = equipmentRegistry.get(eqId);
+                if (!eq) return null;
+                const style = RELIC_RARITY_STYLES[eq.rarity];
+                return (
+                  <button
+                    key={eqId}
+                    disabled={reward.claimedEquipment}
+                    onClick={() => claimEquipmentReward(eqId)}
+                    className={`panel-stone disabled:opacity-50 p-3.5 rounded-lg border text-left transition cursor-pointer ${style.borderClass}`}
+                  >
+                    <div className={`text-[10px] font-display font-bold ${style.textClass}`}>
+                      {eq.slot === 'weapon' ? '⚔ 主武器' : '💍 随身饰品'} · {style.shortLabel}
+                    </div>
+                    <div className={`font-bold text-sm mt-0.5 ${style.textClass}`}>{eq.name}</div>
+                    <p className="text-xs text-[#bfb097] mt-1">{eq.description}</p>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
         <div className="flex items-center justify-between pt-3 border-t border-[#b99b63]/25">
           <button
             onClick={() => setShowBarracks(true)}
@@ -453,7 +515,9 @@ export const VictoryRewardView: React.FC = () => {
           >
             <span>
               {reward.isActBoss
-                ? act >= TOTAL_CAMPAIGN_ACTS
+                ? reward.isEndlessChapter
+                  ? `进军无尽深渊第 ${act + 1} 幕`
+                  : act >= TOTAL_CAMPAIGN_ACTS
                   ? '迎向终末凯旋'
                   : '进军下一幕远征'
                 : '返回战役路线图'}
@@ -469,10 +533,11 @@ export const VictoryRewardView: React.FC = () => {
 export const EndScreenView: React.FC<{ victory: boolean }> = ({ victory }) => {
   const startNewRun = useGameStore((s) => s.startNewRun);
   const returnToTitle = useGameStore((s) => s.returnToTitle);
+  const enterEndlessExpedition = useGameStore((s) => s.enterEndlessExpedition);
 
   return (
     <div className="h-full w-full flex items-center justify-center p-6 bg-[#090807]">
-      <div className="panel-parchment rounded-lg p-10 w-[520px] max-w-[92vw] text-center">
+      <div className="panel-parchment rounded-lg p-10 w-[580px] max-w-[94vw] text-center">
         {victory ? (
           <Crown className="w-14 h-14 text-[#fbbf24] mx-auto mb-3" />
         ) : (
@@ -487,13 +552,24 @@ export const EndScreenView: React.FC<{ victory: boolean }> = ({ victory }) => {
         </h2>
         <p className="text-sm text-[#c4b49a] mt-3 mb-7 leading-relaxed">
           {victory
-            ? '铁誓八杰全员平安凯旋！东境六大要塞尽数光复，商道重开、黎明再临，你们的传奇将在帝国史册中永放光芒！'
-            : '战团暂时受挫撤回营地。调整 3×3 战阵搭配与出战兵种，再次吹响铁誓号角吧！'}
+            ? '铁誓军团凯旋归来，东境六大要塞尽数光复！若仍意犹未尽，可保留当前全军、官职、装备与遗物，踏入「无尽深渊远征（第 7 幕 → ∞）」，晋升三阶职业、满编 9 人大将军战团，迎战无限升级的深渊军团！'
+            : '战团暂时受挫撤回营地。调整 3×3 战阵搭配、官职封授与军械配装，再次吹响铁誓号角吧！'}
         </p>
+        {victory && (
+          <div className="mb-4">
+            <button
+              onClick={enterEndlessExpedition}
+              className="btn-gold w-full py-3.5 rounded font-bold text-base flex items-center justify-center gap-2 cursor-pointer shadow-[0_0_24px_rgba(251,191,36,0.35)]"
+            >
+              <Sparkles className="w-5 h-5" />
+              <span>踏入无尽深渊远征（第 7 幕 → ∞ · 保留全军与装备）</span>
+            </button>
+          </div>
+        )}
         <div className="flex gap-3 justify-center">
           <button
             onClick={() => startNewRun()}
-            className="btn-gold px-6 py-3 rounded font-bold text-sm cursor-pointer"
+            className={`${victory ? 'btn-iron' : 'btn-gold'} px-6 py-3 rounded font-bold text-sm cursor-pointer`}
           >
             开启新远征
           </button>

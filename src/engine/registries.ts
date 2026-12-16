@@ -5,9 +5,12 @@
 
 import type {
   ClassDef,
+  CustomDifficultyConfig,
   CustomStageDef,
+  EquipmentDef,
   RelicDef,
   SkillDef,
+  SquadDoctrineDef,
   TerrainDef,
   TerrainType,
   CampaignNodeType,
@@ -58,7 +61,20 @@ class GenericRegistry<T extends { id: string }> {
 export const classRegistry = new GenericRegistry<ClassDef>();
 export const skillRegistry = new GenericRegistry<SkillDef>();
 export const relicRegistry = new GenericRegistry<RelicDef>();
+export const equipmentRegistry = new GenericRegistry<EquipmentDef>();
+export const doctrineRegistry = new GenericRegistry<SquadDoctrineDef>();
 export const customStageRegistry = new GenericRegistry<CustomStageDef>();
+
+/** Optional runtime difficulty tuning override (configured by Local Workshop when present) */
+let activeDifficultyOverride: CustomDifficultyConfig | null = null;
+
+export function setCustomDifficultyConfig(cfg: CustomDifficultyConfig | null): void {
+  activeDifficultyOverride = cfg && cfg.enabled ? cfg : null;
+}
+
+export function getCustomDifficultyConfig(): CustomDifficultyConfig | null {
+  return activeDifficultyOverride;
+}
 
 const terrainMap = new Map<TerrainType, TerrainDef>();
 

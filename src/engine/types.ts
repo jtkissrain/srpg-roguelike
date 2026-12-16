@@ -238,6 +238,128 @@ export interface SkillDef {
 // Runtime Units, Squads, Relics
 // ============================================================================
 
+export type OfficerRankId =
+  | 'unranked'
+  | 'banner_officer'
+  | 'captain'
+  | 'commandant'
+  | 'deputy_general'
+  | 'garrison_general'
+  | 'grand_general';
+
+export interface OfficerRankDef {
+  id: OfficerRankId;
+  order: number; // 0..6
+  name: string;
+  grade: string;
+  maxMembers: number; // 3..9
+  unlockChapter: number; // 1..6
+  auraDescription: string;
+  aura: {
+    hpPct?: number;
+    atkMagPct?: number;
+    defResPct?: number;
+    allStatsPct?: number;
+    spdBonus?: number;
+    moveRangeBonus?: number;
+    rangedRangeBonus?: number;
+  };
+}
+
+export type EquipmentSlot = 'weapon' | 'accessory';
+
+export interface EquipmentDef {
+  id: string;
+  name: string;
+  englishName: string;
+  slot: EquipmentSlot;
+  rarity: 'common' | 'rare' | 'legendary';
+  description: string;
+  price: number;
+  /** Preferred combat role affinity for Smart Auto-Equip scoring */
+  roleAffinity?: UnitRole[];
+  statBonus?: Partial<BaseStats>;
+  lifestealPct?: number;
+  ignoreDefPct?: number;
+  damageBonusPct?: number;
+  bonusVsTag?: { tag: UnitTag; mult: number };
+  startingStatus?: { statusId: StatusId; duration: number };
+}
+
+export interface EquipmentInstance {
+  uid: string;
+  defId: string;
+}
+
+export type SquadDoctrineId =
+  | 'turtle_phalanx'
+  | 'wedge_charge'
+  | 'echelon_volley'
+  | 'sacred_choir'
+  | 'arcane_resonance'
+  | 'gale_skirmish'
+  | 'last_stand'
+  | 'iron_counter';
+
+export interface SquadDoctrineDef {
+  id: SquadDoctrineId;
+  name: string;
+  englishName: string;
+  description: string;
+  upgradeCosts: [number, number]; // Lv1->2, Lv2->3
+  /** Multipliers/bonuses indexed by [Lv1, Lv2, Lv3] */
+  levels: [
+    {
+      summary: string;
+      defResPct?: number;
+      atkPct?: number;
+      magPct?: number;
+      spdPct?: number;
+      critBonus?: number;
+      evaBonus?: number;
+      damageReductionPct?: number;
+      roundEndHealPct?: number;
+      counterDamagePct?: number;
+      lowHpDamagePct?: number;
+      dotBonusPct?: number;
+      moveRangeBonus?: number;
+      rangedRangeBonus?: number;
+    },
+    {
+      summary: string;
+      defResPct?: number;
+      atkPct?: number;
+      magPct?: number;
+      spdPct?: number;
+      critBonus?: number;
+      evaBonus?: number;
+      damageReductionPct?: number;
+      roundEndHealPct?: number;
+      counterDamagePct?: number;
+      lowHpDamagePct?: number;
+      dotBonusPct?: number;
+      moveRangeBonus?: number;
+      rangedRangeBonus?: number;
+    },
+    {
+      summary: string;
+      defResPct?: number;
+      atkPct?: number;
+      magPct?: number;
+      spdPct?: number;
+      critBonus?: number;
+      evaBonus?: number;
+      damageReductionPct?: number;
+      roundEndHealPct?: number;
+      counterDamagePct?: number;
+      lowHpDamagePct?: number;
+      dotBonusPct?: number;
+      moveRangeBonus?: number;
+      rangedRangeBonus?: number;
+    }
+  ];
+}
+
 export interface UnitInstance {
   id: string;
   name: string;
@@ -256,8 +378,14 @@ export interface UnitInstance {
   bonusStats?: Partial<BaseStats>;
   /** Career lineage of previous class IDs */
   promotionHistory?: string[];
-  /** True for the 8 core Iron Oath protagonists (can serve as squad captains) */
+  /** True for the 8 core Iron Oath protagonists (higher starter stats & story role) */
   isProtagonist?: boolean;
+  /** Three Kingdoms style Officer Rank determining squad cap (3..9) & command aura */
+  officerRank?: OfficerRankId;
+  /** Equipped weapon instance UID */
+  weaponUid?: string | null;
+  /** Equipped armor/accessory instance UID */
+  accessoryUid?: string | null;
 }
 
 export type SquadAiRole = 'aggressive' | 'guard' | 'flank' | 'boss';
@@ -284,6 +412,9 @@ export interface Squad {
   hasActed: boolean;
   morale: number; // 0..100
   bannerColor: string;
+  /** Equipped Squad Doctrine & level (Lv.1..3) */
+  doctrineId?: SquadDoctrineId;
+  doctrineLevel?: 1 | 2 | 3;
   /** Enemy AI behavioral role */
   aiRole?: SquadAiRole;
   homeX?: number;
@@ -299,6 +430,7 @@ export interface RelicDef {
   icon: 'banner' | 'chalice' | 'anvil' | 'lantern' | 'crown' | 'dagger' | 'tome' | 'shield';
   modifiers: {
     statBonus?: Partial<BaseStats>;
+    roleStatBonus?: { role: UnitRole; stats: Partial<BaseStats> };
     goldBonusPct?: number;
     healAfterBattlePct?: number;
     startingStatus?: { statusId: StatusId; duration: number; roleFilter?: UnitRole };
@@ -306,6 +438,21 @@ export interface RelicDef {
     moveRangeBonus?: number;
     attackRangeBonus?: number;
     xpBonusPct?: number;
+    /** Build-defining combat mechanics */
+    killHealPct?: number;
+    killGainAp?: number;
+    cheatDeathOnce?: boolean;
+    dotDamageBonusPct?: number;
+    counterDamageBonusPct?: number;
+    firstHitDamageBonusPct?: number;
+    overhealToShieldPct?: number;
+    guardBonusReductionPct?: number;
+    captureGoldBonusPct?: number;
+    terrainDefMult?: number;
+    cleanseOnRoundEnd?: boolean;
+    lifestealPct?: number;
+    backRowDamageBonusPct?: number;
+    lowHpDamageBonusPct?: number;
   };
 }
 
@@ -512,12 +659,47 @@ export interface ReinforcementWave {
   enemies: CustomStageEnemySpec[];
 }
 
+export type MapFeatureType = 'treasure_chest' | 'enemy_barracks' | 'ballista_tower';
+
+export interface MapFeature {
+  id: string;
+  type: MapFeatureType;
+  x: number;
+  y: number;
+  owner: Faction | 'neutral';
+  opened?: boolean;
+  destroyed?: boolean;
+  spawnInterval?: number;
+  lastSpawnTurn?: number;
+  usedThisTurn?: boolean;
+  label?: string;
+}
+
+export interface ChapterDifficultyOverride {
+  statMult: number;
+  levelOffset: number;
+  squadCountDelta: number;
+  maxSquadSize: number; // 3..9
+}
+
+export interface CustomDifficultyConfig {
+  enabled: boolean;
+  xpMult: number;
+  goldMult: number;
+  enemyCarryoverFactor: number; // 0..2, default 1.0
+  postBattleHealOverride: number | null;
+  endlessStatGrowthPerAct: number; // e.g. 0.12
+  endlessLevelStepPerAct: number; // e.g. 6
+  chapters: Record<number, ChapterDifficultyOverride>;
+}
+
 export interface TacticalMapState {
   id: string;
   title: string;
   subtitle: string;
   act: number;
   chapter: number;
+  isEndless?: boolean;
   battleType: 'skirmish' | 'elite' | 'story';
   nodeType: CampaignNodeType;
   width: number;
@@ -531,6 +713,8 @@ export interface TacticalMapState {
   deploymentZones: Array<{ x: number; y: number }>;
   affixes: EliteAffixId[];
   reinforcements: ReinforcementWave[];
+  /** Interactive zero-timer tactical features (Chests, Enemy Barracks, Ballista Towers) */
+  features: MapFeature[];
   enemySquads: Squad[];
   enemyUnits: Record<string, UnitInstance>;
   playerSquadsDeployed: string[];
@@ -643,11 +827,12 @@ export interface CampaignActMap {
 
 export interface ShopOffer {
   id: string;
-  kind: 'unit' | 'relic';
+  kind: 'unit' | 'relic' | 'equipment';
   price: number;
   purchased: boolean;
   unit?: UnitInstance;
   relicId?: string;
+  equipmentDefId?: string;
 }
 
 export interface StoryBeat {
@@ -662,9 +847,12 @@ export interface VictoryReward {
   xpPerUnit: number;
   recruitChoices: UnitInstance[];
   relicChoices: string[];
+  equipmentChoices?: string[];
   claimedRecruit: boolean;
   claimedRelic: boolean;
+  claimedEquipment?: boolean;
   isActBoss: boolean;
+  isEndlessChapter?: boolean;
   /** Present on the first 4 victories when a core protagonist rejoins with bespoke story */
   protagonistReunion?: {
     title: string;

@@ -4,15 +4,25 @@
 
 import type {
   BaseStats,
+  EquipmentDef,
+  EquipmentInstance,
   Faction,
   GridCol,
   GridRow,
+  OfficerRankId,
   Squad,
   TerrainType,
   UnitGender,
   UnitInstance,
 } from './types';
-import { classRegistry, relicRegistry } from './registries';
+import {
+  classRegistry,
+  doctrineRegistry,
+  equipmentRegistry,
+  getCustomDifficultyConfig,
+  relicRegistry,
+} from './registries';
+import { getOfficerRankDef, getRankQuotaForChapter } from '../data/ranks';
 import {
   computeUnitStats,
   getClassMaxLevel,
@@ -20,30 +30,168 @@ import {
   xpNeededForLevel,
 } from './statCalculator';
 
-export const MAX_PLAYER_SQUADS = 12;
+export const MAX_PLAYER_SQUADS = 16;
 
-/** 按队长阶位严格限制单支小队最大人数：1阶 4人 / 2阶 5人 / 3阶 6人 */
-export const TIER_MAX_SQUAD_MEMBERS: Record<1 | 2 | 3, number> = {
-  1: 4,
-  2: 5,
-  3: 6,
-};
-
-/** 仅主角团成员可担任小队队长（普通 NPC 不可带队） */
+/** 全员皆可担任队长，带队上限由队长的「官职」决定（无官3人，旗官4人…铁誓大将军9人满编） */
 export function canUnitBeCaptain(unit: UnitInstance | undefined): boolean {
-  return Boolean(unit?.isProtagonist);
+  return Boolean(unit);
 }
 
 export function getSquadMaxMembers(
   squad: Squad,
   unitsById: Record<string, UnitInstance>
 ): number {
-  if (squad.faction === 'enemy') return 6;
+  if (squad.faction === 'enemy') return 9;
   const leader =
     unitsById[squad.leaderUnitId] ??
     (squad.unitIds.length > 0 ? unitsById[squad.unitIds[0]] : undefined);
-  const tier = leader ? classRegistry.get(leader.classId)?.tier ?? 1 : 1;
-  return TIER_MAX_SQUAD_MEMBERS[tier];
+  return getOfficerRankDef(leader?.officerRank).maxMembers;
+}
+
+export function getUsedRankCounts(
+  unitsById: Record<string, UnitInstance>
+): Record<OfficerRankId, number> {
+  const counts: Record<OfficerRankId, number> = {
+    unranked: 0,
+    banner_officer: 0,
+    captain: 0,
+    commandant: 0,
+    deputy_general: 0,
+    garrison_general: 0,
+    grand_general: 0,
+  };
+  for (const u of Object.values(unitsById)) {
+    const r = u.officerRank ?? 'unranked';
+    counts[r] = (counts[r] ?? 0) + 1;
+  }
+  return counts;
+}
+
+export function canAssignOfficerRank(
+  unitId: string,
+  targetRank: OfficerRankId,
+  chapter: number,
+  unitsById: Record<string, UnitInstance>
+): { ok: boolean; reason?: string; used: number; quota: number } {
+  const quota = getRankQuotaForChapter(targetRank, chapter);
+  const usedCounts = getUsedRankCounts(unitsById);
+  const currentRank = unitsById[unitId]?.officerRank ?? 'unranked';
+  const used = usedCounts[targetRank] ?? 0;
+  if (targetRank === 'unranked' || currentRank === targetRank) {
+    return { ok: true, used, quota };
+  }
+  if (quota <= 0) {
+    const def = getOfficerRankDef(targetRank);
+    return {
+      ok: false,
+      reason: `【${def.name}】将在第 ${def.unlockChapter} 章解锁封授名额`,
+      used,
+      quota,
+    };
+  }
+  if (used >= quota) {
+    const def = getOfficerRankDef(targetRank);
+    return {
+      ok: false,
+      reason: `【${def.name}】编制已满（${used}/${quota}），可先卸任其他将领或推进章节扩编`,
+      used,
+      quota,
+    };
+  }
+  return { ok: true, used, quota };
+}
+
+/** Scores how well an EquipmentDef fits a unit's role for One-Click Smart Auto-Equip */
+export function scoreEquipmentForUnit(unit: UnitInstance, eq: EquipmentDef): number {
+  const cls = classRegistry.get(unit.classId);
+  const role = cls?.role ?? 'striker';
+  let score = eq.rarity === 'legendary' ? 400 : eq.rarity === 'rare' ? 200 : 80;
+  if (eq.roleAffinity && eq.roleAffinity.includes(role)) {
+    score += 650;
+  }
+  const s = eq.statBonus ?? {};
+  const isMagic = role === 'arcane' || role === 'support';
+  const isTank = role === 'vanguard';
+  score += (s.ap ?? 0) * 320 + (s.pp ?? 0) * (isTank || role === 'support' ? 260 : 180);
+  score += (s.maxHp ?? 0) * (isTank ? 4.2 : 1.5);
+  score += (s.def ?? 0) * (isTank ? 12 : 3.5);
+  score += (s.res ?? 0) * (isTank || role === 'support' ? 10 : 3.5);
+  score += (s.atk ?? 0) * (isMagic ? 0.5 : 14);
+  score += (s.mag ?? 0) * (isMagic ? 15 : 0.5);
+  score += (s.spd ?? 0) * (role === 'cavalry' || role === 'ranged' ? 11 : 6);
+  score += (s.crit ?? 0) * (role === 'ranged' || role === 'striker' ? 8 : 3.5);
+  score += (s.acc ?? 0) * 3 + (s.eva ?? 0) * 4;
+  score += (eq.damageBonusPct ?? 0) * 10 + (eq.lifestealPct ?? 0) * 350 + (eq.ignoreDefPct ?? 0) * 300;
+  if (eq.startingStatus) score += 85;
+  return score;
+}
+
+/** Computes a full Smart Auto-Equip mapping for target units using all unequipped items in inventory */
+export function computeSmartAutoEquip(
+  targetUnitIds: string[],
+  unitsById: Record<string, UnitInstance>,
+  equipmentInventory: Record<string, EquipmentInstance>
+): Record<string, { weaponUid: string | null; accessoryUid: string | null }> {
+  const targetSet = new Set(targetUnitIds);
+  // Collect all equipment UIDs NOT equipped by units outside targetSet
+  const lockedUids = new Set<string>();
+  for (const u of Object.values(unitsById)) {
+    if (targetSet.has(u.id)) continue;
+    if (u.weaponUid) lockedUids.add(u.weaponUid);
+    if (u.accessoryUid) lockedUids.add(u.accessoryUid);
+  }
+
+  const freeWeapons: Array<{ uid: string; def: EquipmentDef }> = [];
+  const freeAccessories: Array<{ uid: string; def: EquipmentDef }> = [];
+  for (const inst of Object.values(equipmentInventory)) {
+    if (lockedUids.has(inst.uid)) continue;
+    const def = equipmentRegistry.get(inst.defId);
+    if (!def) continue;
+    if (def.slot === 'weapon') freeWeapons.push({ uid: inst.uid, def });
+    else freeAccessories.push({ uid: inst.uid, def });
+  }
+
+  // Prioritize higher-rank captains, protagonists, and higher-tier/level units
+  const orderedUnits = targetUnitIds
+    .map((id) => unitsById[id])
+    .filter((u): u is UnitInstance => Boolean(u))
+    .sort((a, b) => {
+      const rDiff = getOfficerRankDef(b.officerRank).order - getOfficerRankDef(a.officerRank).order;
+      if (rDiff !== 0) return rDiff;
+      const pDiff = Number(Boolean(b.isProtagonist)) - Number(Boolean(a.isProtagonist));
+      if (pDiff !== 0) return pDiff;
+      const tDiff = (classRegistry.get(b.classId)?.tier ?? 1) - (classRegistry.get(a.classId)?.tier ?? 1);
+      if (tDiff !== 0) return tDiff;
+      return b.level - a.level;
+    });
+
+  const assignments: Record<string, { weaponUid: string | null; accessoryUid: string | null }> = {};
+  for (const u of orderedUnits) {
+    let bestWeaponIdx = -1;
+    let bestWeaponScore = -1;
+    freeWeapons.forEach((item, idx) => {
+      const sc = scoreEquipmentForUnit(u, item.def);
+      if (sc > bestWeaponScore) {
+        bestWeaponScore = sc;
+        bestWeaponIdx = idx;
+      }
+    });
+    const pickedWeapon = bestWeaponIdx >= 0 ? freeWeapons.splice(bestWeaponIdx, 1)[0].uid : null;
+
+    let bestAccIdx = -1;
+    let bestAccScore = -1;
+    freeAccessories.forEach((item, idx) => {
+      const sc = scoreEquipmentForUnit(u, item.def);
+      if (sc > bestAccScore) {
+        bestAccScore = sc;
+        bestAccIdx = idx;
+      }
+    });
+    const pickedAcc = bestAccIdx >= 0 ? freeAccessories.splice(bestAccIdx, 1)[0].uid : null;
+
+    assignments[u.id] = { weaponUid: pickedWeapon, accessoryUid: pickedAcc };
+  }
+  return assignments;
 }
 
 export interface CharacterPreset {
@@ -283,6 +431,30 @@ export function getSquadMobilityDetails(
     moveBreakdown.push(`遗物机动 +${relicMove}`);
   }
 
+  // Officer Rank & Squad Doctrine Mobility/Range bonuses
+  let extraRangedRange = 0;
+  if (squad.faction === 'player' && leader) {
+    const rankDef = getOfficerRankDef(leader.officerRank);
+    if (rankDef.aura.moveRangeBonus) {
+      moveRange += rankDef.aura.moveRangeBonus;
+      moveBreakdown.push(`${rankDef.name}光环 +${rankDef.aura.moveRangeBonus}`);
+    }
+    if (rankDef.aura.rangedRangeBonus) {
+      extraRangedRange += rankDef.aura.rangedRangeBonus;
+    }
+  }
+  if (squad.doctrineId) {
+    const doc = doctrineRegistry.get(squad.doctrineId);
+    const mod = doc?.levels[Math.max(0, Math.min(2, (squad.doctrineLevel ?? 1) - 1))];
+    if (mod?.moveRangeBonus) {
+      moveRange += mod.moveRangeBonus;
+      moveBreakdown.push(`${doc?.name} +${mod.moveRangeBonus}`);
+    }
+    if (mod?.rangedRangeBonus) {
+      extraRangedRange += mod.rangedRangeBonus;
+    }
+  }
+
   // ---- Attack Range ----
   let maxRange = leaderCls?.attackRange.max ?? 1;
   rangeBreakdown.push(`队长基础射程 1-${maxRange}`);
@@ -295,6 +467,11 @@ export function getSquadMobilityDetails(
   if (maxRange === 1 && rangedMemberCount >= 2) {
     maxRange = 2;
     rangeBreakdown.push(`后排远程协同(${rangedMemberCount}人) → 2格`);
+  }
+
+  if (extraRangedRange > 0 && (maxRange >= 2 || rangedMemberCount >= 1)) {
+    maxRange += extraRangedRange;
+    rangeBreakdown.push(`官职/阵法远程协同 +${extraRangedRange}`);
   }
 
   if (
@@ -368,17 +545,20 @@ export function getSquadHpSummary(
 export function awardUnitXp(
   unit: UnitInstance,
   xpGain: number,
-  relicIds: readonly string[] = []
-): { unit: UnitInstance; leveledUp: boolean } {
+  relicIds: readonly string[] = [],
+  equipmentByUid?: Record<string, EquipmentInstance>
+): { unit: UnitInstance; leveledUp: boolean; readyToPromote: boolean } {
   let xpBonusPct = 0;
   for (const rId of relicIds) {
     xpBonusPct += relicRegistry.get(rId)?.modifiers.xpBonusPct ?? 0;
   }
-  const scaledGain = Math.round(xpGain * (1 + xpBonusPct / 100));
+  const customXpMult = getCustomDifficultyConfig()?.xpMult ?? 1.0;
+  const scaledGain = Math.max(1, Math.round(xpGain * (1 + xpBonusPct / 100) * customXpMult));
 
   const maxLevel = getClassMaxLevel(unit.classId);
-  if (unit.level >= maxLevel) {
-    return { unit: { ...unit, level: maxLevel, xp: 0 }, leveledUp: false };
+  const wasMax = unit.level >= maxLevel;
+  if (wasMax) {
+    return { unit: { ...unit, level: maxLevel, xp: 0 }, leveledUp: false, readyToPromote: false };
   }
 
   let nextXp = unit.xp + scaledGain;
@@ -401,14 +581,18 @@ export function awardUnitXp(
     xp: nextXp,
   };
 
-  const newStats = computeUnitStats(updated);
+  const newStats = computeUnitStats(updated, relicIds, undefined, { equipmentByUid });
   const hpDelta = Math.max(0, newStats.maxHp - unit.maxHp);
   updated.maxHp = newStats.maxHp;
   if (updated.currentHp > 0) {
     updated.currentHp = Math.min(newStats.maxHp, updated.currentHp + hpDelta);
   }
 
-  return { unit: updated, leveledUp };
+  const cls = classRegistry.get(updated.classId);
+  const readyToPromote =
+    !wasMax && nextLevel >= maxLevel && Boolean(cls && cls.promotionTargets.length > 0);
+
+  return { unit: updated, leveledUp, readyToPromote };
 }
 
 export function canPromoteUnit(
@@ -512,10 +696,10 @@ export function canPlaceUnitInSquad(
   if (!alreadyInSquad) {
     if (squad.unitIds.length >= maxMembers) {
       const leader = unitsById[squad.leaderUnitId];
-      const tier = leader ? classRegistry.get(leader.classId)?.tier ?? 1 : 1;
+      const rankDef = getOfficerRankDef(leader?.officerRank);
       return {
         ok: false,
-        reason: `${tier}阶队长最多率领 ${maxMembers} 名成员（升阶可扩编至 ${Math.min(6, maxMembers + 1)} 人）`,
+        reason: `队长官职【${rankDef.name}】最多率领 ${maxMembers} 人（可在「官职封授」晋封更高官职，最高至 9 人满编）`,
       };
     }
   }

@@ -29,6 +29,7 @@ export interface TacticalMapRenderProps {
   selectedSquadId: string | null;
   reachableKeys: Set<string>;
   attackableSquadIds: Set<string>;
+  ballistaTargetSquadIds?: Set<string>;
   hoveredTile: { x: number; y: number } | null;
   previewPath: GridCoord[];
   cameraFocusTarget: { x: number; y: number; seq: number } | null;
@@ -386,9 +387,15 @@ export class TacticalMapScene {
     this.props = props;
 
     const mapChanged = props.map.id !== this.lastMapId;
-    const ownerSig = props.map.tiles
-      .flatMap((row) => row.filter((t) => t.owner).map((t) => `${t.x},${t.y}:${t.owner}`))
+    const featSig = (props.map.features ?? [])
+      .map((f) => `${f.id}:${f.owner}:${f.opened ? 1 : 0}:${f.destroyed ? 1 : 0}:${f.usedThisTurn ? 1 : 0}`)
       .join('|');
+    const ownerSig =
+      props.map.tiles
+        .flatMap((row) => row.filter((t) => t.owner).map((t) => `${t.x},${t.y}:${t.owner}`))
+        .join('|') +
+      '||' +
+      featSig;
 
     if (mapChanged) {
       this.lastMapId = props.map.id;
@@ -639,6 +646,60 @@ export class TacticalMapScene {
       }
     }
 
+    // Draw Interactive Zero-Timer Tactical Map Features (Chests, Enemy Barracks, Ballista Towers)
+    for (const feat of map.features ?? []) {
+      const px = feat.x * ts;
+      const py = feat.y * ts;
+      if (feat.type === 'treasure_chest') {
+        if (feat.opened) {
+          g.roundRect(px + 18, py + 30, 28, 18, 3)
+            .fill({ color: 0x3b2e22, alpha: 0.7 })
+            .stroke({ color: 0x7a6548, width: 1.4 });
+        } else {
+          // Glowing gilded war chest
+          g.ellipse(px + ts * 0.5, py + ts * 0.78, 18, 7).fill({ color: 0x090706, alpha: 0.55 });
+          g.roundRect(px + 16, py + 24, 32, 22, 4)
+            .fill({ color: 0x6e431f })
+            .stroke({ color: 0xfbbf24, width: 2.2 });
+          g.rect(px + 16, py + 31, 32, 4).fill({ color: 0xd4af37 });
+          g.roundRect(px + 29, py + 29, 6, 9, 1.5).fill({ color: 0xfef08a });
+        }
+      } else if (feat.type === 'enemy_barracks') {
+        if (feat.destroyed) {
+          g.poly([px + 14, py + 48, px + 32, py + 32, px + 50, py + 48]).fill({
+            color: 0x2a2422,
+            alpha: 0.65,
+          });
+        } else {
+          // Dark iron war-camp barracks with crimson banner
+          g.ellipse(px + ts * 0.5, py + ts * 0.82, 24, 9).fill({ color: 0x090707, alpha: 0.65 });
+          g.poly([px + 10, py + 48, px + 32, py + 14, px + 54, py + 48])
+            .fill({ color: 0x4a1919 })
+            .stroke({ color: 0xef4444, width: 2 });
+          g.rect(px + 25, py + 34, 14, 14).fill({ color: 0x160a0a });
+          g.moveTo(px + 32, py + 14).lineTo(px + 32, py + 3).stroke({ color: 0xfca5a5, width: 2 });
+          g.poly([px + 32, py + 3, px + 46, py + 8, px + 32, py + 13]).fill({ color: 0xdc2626 });
+        }
+      } else if (feat.type === 'ballista_tower') {
+        const towerColor =
+          feat.owner === 'player' ? 0x3b82f6 : feat.owner === 'enemy' ? 0xdc2626 : 0xf59e0b;
+        g.ellipse(px + ts * 0.5, py + ts * 0.82, 20, 8).fill({ color: 0x090707, alpha: 0.6 });
+        g.roundRect(px + 14, py + 26, 36, 22, 4)
+          .fill({ color: 0x4b3d30 })
+          .stroke({ color: towerColor, width: 2 });
+        g.moveTo(px + 18, py + 22)
+          .quadraticCurveTo(px + 32, py + 10, px + 46, py + 22)
+          .stroke({ color: 0xd4af37, width: 3 });
+        g.moveTo(px + 18, py + 22)
+          .lineTo(px + 32, py + 30)
+          .lineTo(px + 46, py + 22)
+          .stroke({ color: 0xe5dcc8, width: 1.4 });
+        g.moveTo(px + 32, py + 36)
+          .lineTo(px + 32, py + 11)
+          .stroke({ color: feat.usedThisTurn ? 0x64748b : 0xfef08a, width: 2.5 });
+      }
+    }
+
     this.landmarkLayer.addChild(g);
   }
 
@@ -746,7 +807,38 @@ export class TacticalMapScene {
       g.fill({ color: 0xfde047, alpha: 0.96 });
     }
 
-    // 6. Hovered tile crisp cursor reticle (classic Fire Emblem / SRPG corners!)
+    // 6. Ballista Artillery Target Rings (amber-gold crosshair pulse when standing on owned Ballista Tower)
+    if (this.props.ballistaTargetSquadIds && this.props.ballistaTargetSquadIds.size > 0) {
+      for (const e of map.enemySquads) {
+        if (!this.props.ballistaTargetSquadIds.has(e.id)) continue;
+        const cx = e.mapX * ts + ts / 2;
+        const cy = e.mapY * ts + ts / 2;
+        g.circle(cx, cy, ts * 0.44)
+          .fill({ color: 0xf59e0b, alpha: 0.16 + pulse * 0.14 })
+          .stroke({ color: 0xfbbf24, width: 2.6, alpha: 0.92 });
+        g.moveTo(cx - 12, cy).lineTo(cx + 12, cy).moveTo(cx, cy - 12).lineTo(cx, cy + 12);
+        g.stroke({ color: 0xfef08a, width: 1.8, alpha: 0.85 });
+      }
+    }
+
+    // 7. Interactive Chest / Barracks subtle beacon pulse
+    for (const feat of map.features ?? []) {
+      if (feat.type === 'treasure_chest' && !feat.opened) {
+        g.circle(feat.x * ts + ts / 2, feat.y * ts + ts / 2, ts * 0.36).stroke({
+          color: 0xfde047,
+          width: 1.8,
+          alpha: 0.35 + pulse * 0.45,
+        });
+      } else if (feat.type === 'enemy_barracks' && !feat.destroyed) {
+        g.rect(feat.x * ts + 4, feat.y * ts + 4, ts - 8, ts - 8).stroke({
+          color: 0xef4444,
+          width: 1.6,
+          alpha: 0.3 + pulse * 0.4,
+        });
+      }
+    }
+
+    // 8. Hovered tile crisp cursor reticle (classic Fire Emblem / SRPG corners!)
     if (hoveredTile) {
       const px = hoveredTile.x * ts;
       const py = hoveredTile.y * ts;

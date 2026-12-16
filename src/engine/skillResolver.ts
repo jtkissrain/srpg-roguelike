@@ -18,12 +18,41 @@ import { classRegistry } from './registries';
 import { applyStatusModifiers, STATUS_METADATA } from './statCalculator';
 import type { SeededRNG } from './rng';
 
+export interface UnitCombatPerks {
+  lifestealPct: number;
+  ignoreDefPct: number;
+  damageBonusPct: number;
+  bonusVsTags: Array<{ tag: string; mult: number }>;
+  damageReductionPct: number;
+  counterDamageBonusPct: number;
+  lowHpDamageBonusPct: number;
+}
+
+export interface PlayerRelicMechanics {
+  killHealPct: number;
+  killGainAp: number;
+  cheatDeathOnce: boolean;
+  dotDamageBonusPct: number;
+  counterDamageBonusPct: number;
+  firstHitDamageBonusPct: number;
+  overhealToShieldPct: number;
+  guardBonusReductionPct: number;
+  cleanseOnRoundEnd: boolean;
+  lifestealPct: number;
+  backRowDamageBonusPct: number;
+  lowHpDamageBonusPct: number;
+}
+
 export interface ResolverContext {
   units: CombatUnitSnapshot[];
   rng: SeededRNG;
   events: CombatEvent[];
   attackerFaction: Faction;
   playerDamageBonusPct: number;
+  playerRelicMech?: PlayerRelicMechanics;
+  unitPerks?: Record<string, UnitCombatPerks>;
+  actedFirstHit?: Set<string>;
+  cheatDeathUsed?: Set<string>;
   totals: {
     attackerDamage: number;
     defenderDamage: number;
@@ -230,6 +259,7 @@ export function executeEffectPrimitives(
   let primaryDamageType: 'physical' | 'magical' | 'true' | undefined;
 
   const actorEffStats = applyStatusModifiers(actor.stats, actor.statuses);
+  const isPassiveAttack = skill.kind === 'passive';
 
   for (const eff of skill.effects) {
     applySingleEffect(
@@ -239,7 +269,8 @@ export function executeEffectPrimitives(
       eff,
       targets,
       damagedTargets,
-      guardInterceptFn
+      guardInterceptFn,
+      isPassiveAttack
     );
     if (eff.type === 'damage' && !primaryDamageType) {
       primaryDamageType = eff.damageType;
@@ -262,7 +293,8 @@ function applySingleEffect(
   guardInterceptFn?: (
     target: CombatUnitSnapshot,
     damageType: 'physical' | 'magical' | 'true'
-  ) => { guardian: CombatUnitSnapshot; reductionPct: number } | null
+  ) => { guardian: CombatUnitSnapshot; reductionPct: number } | null,
+  isPassiveAttack = false
 ): void {
   switch (eff.type) {
     case 'damage': {
@@ -325,7 +357,10 @@ function applySingleEffect(
               ? targetStats.def
               : targetStats.res;
 
-          const effectiveDef = rawDefense * (1 - (eff.ignoreDefPct ?? 0));
+          const actorPerks = ctx.unitPerks?.[actor.unitId];
+          const targetPerks = ctx.unitPerks?.[activeTarget.unitId];
+          const totalIgnoreDef = Math.min(0.75, (eff.ignoreDefPct ?? 0) + (actorPerks?.ignoreDefPct ?? 0));
+          const effectiveDef = rawDefense * (1 - totalIgnoreDef);
 
           // Smooth realistic armor mitigation formula (no zero-damage walls, armor matters strongly)
           const mitigation = 100 / (100 + Math.max(0, effectiveDef) * 2.15);
@@ -339,22 +374,64 @@ function applySingleEffect(
             rawDmg *= eff.bonusVsStatus.mult;
           }
 
-          // Bonus vs class tag (e.g. anti-armored, anti-cavalry, anti-undead)
-          if (eff.bonusVsTag) {
-            const targetCls = classRegistry.get(activeTarget.classId);
-            if (targetCls?.tags.includes(eff.bonusVsTag.tag)) {
-              rawDmg *= eff.bonusVsTag.mult;
+          // Bonus vs class tag (skill + equipment)
+          const targetCls = classRegistry.get(activeTarget.classId);
+          if (eff.bonusVsTag && targetCls?.tags.includes(eff.bonusVsTag.tag)) {
+            rawDmg *= eff.bonusVsTag.mult;
+          }
+          if (actorPerks?.bonusVsTags.length && targetCls) {
+            for (const bt of actorPerks.bonusVsTags) {
+              if (targetCls.tags.includes(bt.tag as never)) {
+                rawDmg *= bt.mult;
+              }
             }
           }
 
-          // Player relic global damage bonus
-          if (actor.faction === 'player' && ctx.playerDamageBonusPct !== 0) {
-            rawDmg *= 1 + ctx.playerDamageBonusPct / 100;
+          // Equipment & Player Relic & Doctrine damage amplifiers
+          let extraDmgPct = actorPerks?.damageBonusPct ?? 0;
+          if (actor.faction === 'player') {
+            extraDmgPct += ctx.playerDamageBonusPct;
+            const rm = ctx.playerRelicMech;
+            if (rm) {
+              if (rm.firstHitDamageBonusPct > 0 && ctx.actedFirstHit && !ctx.actedFirstHit.has(actor.unitId)) {
+                extraDmgPct += rm.firstHitDamageBonusPct;
+                ctx.actedFirstHit.add(actor.unitId);
+              }
+              if (rm.backRowDamageBonusPct > 0 && activeTarget.col <= 1) {
+                extraDmgPct += rm.backRowDamageBonusPct;
+              }
+              if (isPassiveAttack && rm.counterDamageBonusPct > 0) {
+                extraDmgPct += rm.counterDamageBonusPct;
+              }
+              if (rm.lowHpDamageBonusPct > 0) {
+                const missingRatio = Math.max(0, 1 - actor.hp / Math.max(1, actor.maxHp));
+                extraDmgPct += rm.lowHpDamageBonusPct * missingRatio;
+              }
+            }
+          }
+          if (isPassiveAttack && actorPerks?.counterDamageBonusPct) {
+            extraDmgPct += actorPerks.counterDamageBonusPct;
+          }
+          if (actorPerks?.lowHpDamageBonusPct) {
+            const missingRatio = Math.max(0, 1 - actor.hp / Math.max(1, actor.maxHp));
+            extraDmgPct += actorPerks.lowHpDamageBonusPct * missingRatio;
+          }
+          if (extraDmgPct !== 0) {
+            rawDmg *= 1 + extraDmgPct / 100;
           }
 
-          // Guard reduction
+          // Target Doctrine damage reduction
+          if (targetPerks?.damageReductionPct) {
+            rawDmg *= Math.max(0.4, 1 - targetPerks.damageReductionPct / 100);
+          }
+
+          // Guard reduction (+ relic guard bonus)
           if (isGuarded) {
-            rawDmg *= Math.max(0.15, 1 - guardReduction);
+            const relicGuardBonus =
+              activeTarget.faction === 'player'
+                ? (ctx.playerRelicMech?.guardBonusReductionPct ?? 0) / 100
+                : 0;
+            rawDmg *= Math.max(0.12, 1 - (guardReduction + relicGuardBonus));
           }
 
           // Crit roll
@@ -377,6 +454,17 @@ function applySingleEffect(
           }
 
           activeTarget.hp = Math.max(0, activeTarget.hp - finalDmg);
+          // Cheat Death Once relic (Immortal Phoenix Plume)
+          if (
+            activeTarget.hp <= 0 &&
+            activeTarget.faction === 'player' &&
+            ctx.playerRelicMech?.cheatDeathOnce &&
+            ctx.cheatDeathUsed &&
+            !ctx.cheatDeathUsed.has(activeTarget.unitId)
+          ) {
+            ctx.cheatDeathUsed.add(activeTarget.unitId);
+            activeTarget.hp = 1;
+          }
           damagedTargets.add(activeTarget);
 
           const dealtTotal = finalDmg + shieldAbsorbed;
@@ -401,9 +489,13 @@ function applySingleEffect(
             targetShieldAfter: activeTarget.shield,
           });
 
-          // Lifesteal
-          if (eff.lifestealPct && finalDmg > 0 && actor.alive) {
-            const healAmt = Math.max(1, Math.round(finalDmg * eff.lifestealPct));
+          // Lifesteal (skill + equipment + player relic)
+          const totalLifesteal =
+            (eff.lifestealPct ?? 0) +
+            (actorPerks?.lifestealPct ?? 0) +
+            (actor.faction === 'player' ? ctx.playerRelicMech?.lifestealPct ?? 0 : 0);
+          if (totalLifesteal > 0 && finalDmg > 0 && actor.alive) {
+            const healAmt = Math.max(1, Math.round(finalDmg * totalLifesteal));
             actor.hp = Math.min(actor.maxHp, actor.hp + healAmt);
             ctx.events.push({
               type: 'heal',
@@ -422,6 +514,31 @@ function applySingleEffect(
               unitId: activeTarget.unitId,
               killerId: actor.unitId,
             });
+            // On-kill player relic triggers (Kill Heal & Kill +AP)
+            if (actor.faction === 'player' && actor.alive && ctx.playerRelicMech) {
+              if (ctx.playerRelicMech.killHealPct > 0) {
+                const kh = Math.max(4, Math.round((actor.maxHp * ctx.playerRelicMech.killHealPct) / 100));
+                actor.hp = Math.min(actor.maxHp, actor.hp + kh);
+                ctx.events.push({
+                  type: 'heal',
+                  sourceId: actor.unitId,
+                  targetId: actor.unitId,
+                  amount: kh,
+                  targetHpAfter: actor.hp,
+                  targetMaxHp: actor.maxHp,
+                });
+              }
+              if (ctx.playerRelicMech.killGainAp > 0) {
+                actor.ap = Math.min(actor.maxAp + 2, actor.ap + ctx.playerRelicMech.killGainAp);
+                ctx.events.push({
+                  type: 'points_change',
+                  targetId: actor.unitId,
+                  pointType: 'AP',
+                  delta: ctx.playerRelicMech.killGainAp,
+                  valueAfter: actor.ap,
+                });
+              }
+            }
           }
         }
       }
@@ -444,6 +561,7 @@ function applySingleEffect(
         const before = target.hp;
         target.hp = Math.min(target.maxHp, target.hp + healAmt);
         const actual = target.hp - before;
+        const overflow = Math.max(0, healAmt - actual);
         if (actual > 0) {
           ctx.events.push({
             type: 'heal',
@@ -452,6 +570,26 @@ function applySingleEffect(
             amount: actual,
             targetHpAfter: target.hp,
             targetMaxHp: target.maxHp,
+          });
+        }
+        // Overheal to Shield relic
+        if (
+          overflow > 0 &&
+          target.faction === 'player' &&
+          ctx.playerRelicMech &&
+          ctx.playerRelicMech.overhealToShieldPct > 0
+        ) {
+          const shieldAmt = Math.max(
+            2,
+            Math.round((overflow * ctx.playerRelicMech.overhealToShieldPct) / 100)
+          );
+          target.shield += shieldAmt;
+          ctx.events.push({
+            type: 'shield_gain',
+            sourceId: actor.unitId,
+            targetId: target.unitId,
+            amount: shieldAmt,
+            targetShieldAfter: target.shield,
           });
         }
       }

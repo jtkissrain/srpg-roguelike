@@ -9,6 +9,7 @@ import type {
   CombatForecast,
   CombatUnitSnapshot,
   EliteAffixId,
+  EquipmentInstance,
   Faction,
   GridCol,
   GridRow,
@@ -18,14 +19,22 @@ import type {
   TerrainDef,
   UnitInstance,
 } from './types';
-import { classRegistry, relicRegistry, skillRegistry } from './registries';
-import { applyStatusModifiers, computeUnitStats } from './statCalculator';
+import {
+  classRegistry,
+  doctrineRegistry,
+  equipmentRegistry,
+  relicRegistry,
+  skillRegistry,
+} from './registries';
+import { applyStatusModifiers, computeUnitStats, STATUS_METADATA } from './statCalculator';
 import {
   evaluateConditions,
   executeEffectPrimitives,
+  PlayerRelicMechanics,
   ResolverContext,
   selectTargets,
   TriggerPayload,
+  UnitCombatPerks,
 } from './skillResolver';
 import { SeededRNG } from './rng';
 
@@ -35,6 +44,7 @@ export interface SimulateBattleInput {
   defenderSquad: Squad;
   unitsById: Record<string, UnitInstance>;
   playerRelicIds: readonly string[];
+  equipmentByUid?: Record<string, EquipmentInstance>;
   enemyAffixes?: readonly EliteAffixId[];
   attackerTerrain?: TerrainDef;
   defenderTerrain?: TerrainDef;
@@ -43,15 +53,35 @@ export interface SimulateBattleInput {
 
 function buildSnapshot(
   unit: UnitInstance,
-  faction: Faction,
+  squad: Squad,
+  unitsById: Record<string, UnitInstance>,
   relicIds: readonly string[],
+  equipmentByUid?: Record<string, EquipmentInstance>,
   terrain?: TerrainDef,
   enemyAffixes: readonly EliteAffixId[] = []
-): CombatUnitSnapshot {
+): { snapshot: CombatUnitSnapshot; perks: UnitCombatPerks } {
+  const faction = squad.faction;
   const activeRelics = faction === 'player' ? relicIds : [];
-  const stats = { ...computeUnitStats(unit, activeRelics, terrain) };
+  const leader = unitsById[squad.leaderUnitId];
+  const stats = {
+    ...computeUnitStats(unit, activeRelics, terrain, {
+      equipmentByUid: faction === 'player' ? equipmentByUid : undefined,
+      captainRankId: faction === 'player' ? leader?.officerRank : undefined,
+      doctrineId: faction === 'player' ? squad.doctrineId : undefined,
+      doctrineLevel: faction === 'player' ? squad.doctrineLevel : undefined,
+    }),
+  };
 
   const statuses: CombatUnitSnapshot['statuses'] = [];
+  const perks: UnitCombatPerks = {
+    lifestealPct: 0,
+    ignoreDefPct: 0,
+    damageBonusPct: 0,
+    bonusVsTags: [],
+    damageReductionPct: 0,
+    counterDamageBonusPct: 0,
+    lowHpDamageBonusPct: 0,
+  };
 
   if (faction === 'enemy' && enemyAffixes.length > 0) {
     if (enemyAffixes.includes('frenzy')) {
@@ -73,6 +103,34 @@ function buildSnapshot(
     }
   }
 
+  // Equipment special combat perks & starting status
+  if (faction === 'player' && equipmentByUid) {
+    for (const uid of [unit.weaponUid, unit.accessoryUid]) {
+      if (!uid) continue;
+      const inst = equipmentByUid[uid];
+      const def = inst ? equipmentRegistry.get(inst.defId) : undefined;
+      if (!def) continue;
+      if (def.lifestealPct) perks.lifestealPct += def.lifestealPct;
+      if (def.ignoreDefPct) perks.ignoreDefPct += def.ignoreDefPct;
+      if (def.damageBonusPct) perks.damageBonusPct += def.damageBonusPct;
+      if (def.bonusVsTag) perks.bonusVsTags.push(def.bonusVsTag);
+      if (def.startingStatus) {
+        statuses.push({ id: def.startingStatus.statusId, duration: def.startingStatus.duration });
+      }
+    }
+  }
+
+  // Doctrine combat perks
+  if (faction === 'player' && squad.doctrineId) {
+    const doc = doctrineRegistry.get(squad.doctrineId);
+    const mod = doc?.levels[Math.max(0, Math.min(2, (squad.doctrineLevel ?? 1) - 1))];
+    if (mod) {
+      if (mod.damageReductionPct) perks.damageReductionPct += mod.damageReductionPct;
+      if (mod.counterDamagePct) perks.counterDamageBonusPct += mod.counterDamagePct;
+      if (mod.lowHpDamagePct) perks.lowHpDamageBonusPct += mod.lowHpDamagePct;
+    }
+  }
+
   const hp = Math.min(stats.maxHp, Math.max(0, unit.currentHp));
 
   if (faction === 'player') {
@@ -87,23 +145,26 @@ function buildSnapshot(
   }
 
   return {
-    unitId: unit.id,
-    name: unit.name,
-    classId: unit.classId,
-    faction,
-    row: (unit.row ?? 1) as GridRow,
-    col: (unit.col ?? 2) as GridCol,
-    level: unit.level,
-    hp,
-    maxHp: stats.maxHp,
-    shield: 0,
-    ap: stats.ap,
-    maxAp: stats.ap,
-    pp: stats.pp,
-    maxPp: stats.pp,
-    stats,
-    alive: hp > 0,
-    statuses,
+    snapshot: {
+      unitId: unit.id,
+      name: unit.name,
+      classId: unit.classId,
+      faction,
+      row: (unit.row ?? 1) as GridRow,
+      col: (unit.col ?? 2) as GridCol,
+      level: unit.level,
+      hp,
+      maxHp: stats.maxHp,
+      shield: 0,
+      ap: stats.ap,
+      maxAp: stats.ap,
+      pp: stats.pp,
+      maxPp: stats.pp,
+      stats,
+      alive: hp > 0,
+      statuses,
+    },
+    perks,
   };
 }
 
@@ -141,35 +202,40 @@ export function simulateSquadBattle(input: SimulateBattleInput): BattleResult {
     input.backgroundId ?? input.defenderTerrain?.backgroundId ?? 'bg_ashen_plains';
 
   const units: CombatUnitSnapshot[] = [];
+  const unitPerks: Record<string, UnitCombatPerks> = {};
   const enemyAffixes = input.enemyAffixes ?? [];
 
   for (const uid of input.attackerSquad.unitIds) {
     const u = input.unitsById[uid];
     if (u && u.currentHp > 0) {
-      units.push(
-        buildSnapshot(
-          u,
-          input.attackerSquad.faction,
-          input.playerRelicIds,
-          input.attackerTerrain,
-          enemyAffixes
-        )
+      const built = buildSnapshot(
+        u,
+        input.attackerSquad,
+        input.unitsById,
+        input.playerRelicIds,
+        input.equipmentByUid,
+        input.attackerTerrain,
+        enemyAffixes
       );
+      units.push(built.snapshot);
+      unitPerks[u.id] = built.perks;
     }
   }
 
   for (const uid of input.defenderSquad.unitIds) {
     const u = input.unitsById[uid];
     if (u && u.currentHp > 0) {
-      units.push(
-        buildSnapshot(
-          u,
-          input.defenderSquad.faction,
-          input.playerRelicIds,
-          input.defenderTerrain,
-          enemyAffixes
-        )
+      const built = buildSnapshot(
+        u,
+        input.defenderSquad,
+        input.unitsById,
+        input.playerRelicIds,
+        input.equipmentByUid,
+        input.defenderTerrain,
+        enemyAffixes
       );
+      units.push(built.snapshot);
+      unitPerks[u.id] = built.perks;
     }
   }
 
@@ -180,8 +246,49 @@ export function simulateSquadBattle(input: SimulateBattleInput): BattleResult {
   }));
 
   let playerDamageBonusPct = 0;
+  const playerRelicMech: PlayerRelicMechanics = {
+    killHealPct: 0,
+    killGainAp: 0,
+    cheatDeathOnce: false,
+    dotDamageBonusPct: 0,
+    counterDamageBonusPct: 0,
+    firstHitDamageBonusPct: 0,
+    overhealToShieldPct: 0,
+    guardBonusReductionPct: 0,
+    cleanseOnRoundEnd: false,
+    lifestealPct: 0,
+    backRowDamageBonusPct: 0,
+    lowHpDamageBonusPct: 0,
+  };
+
   for (const rId of input.playerRelicIds) {
-    playerDamageBonusPct += relicRegistry.get(rId)?.modifiers.damageBonusPct ?? 0;
+    const m = relicRegistry.get(rId)?.modifiers;
+    if (!m) continue;
+    playerDamageBonusPct += m.damageBonusPct ?? 0;
+    playerRelicMech.killHealPct += m.killHealPct ?? 0;
+    playerRelicMech.killGainAp += m.killGainAp ?? 0;
+    if (m.cheatDeathOnce) playerRelicMech.cheatDeathOnce = true;
+    playerRelicMech.dotDamageBonusPct += m.dotDamageBonusPct ?? 0;
+    playerRelicMech.counterDamageBonusPct += m.counterDamageBonusPct ?? 0;
+    playerRelicMech.firstHitDamageBonusPct += m.firstHitDamageBonusPct ?? 0;
+    playerRelicMech.overhealToShieldPct = Math.max(
+      playerRelicMech.overhealToShieldPct,
+      m.overhealToShieldPct ?? 0
+    );
+    playerRelicMech.guardBonusReductionPct += m.guardBonusReductionPct ?? 0;
+    if (m.cleanseOnRoundEnd) playerRelicMech.cleanseOnRoundEnd = true;
+    playerRelicMech.lifestealPct += m.lifestealPct ?? 0;
+    playerRelicMech.backRowDamageBonusPct += m.backRowDamageBonusPct ?? 0;
+    playerRelicMech.lowHpDamageBonusPct += m.lowHpDamageBonusPct ?? 0;
+  }
+
+  const playerSquad =
+    input.attackerSquad.faction === 'player' ? input.attackerSquad : input.defenderSquad;
+  const playerDoc = playerSquad.doctrineId ? doctrineRegistry.get(playerSquad.doctrineId) : undefined;
+  const playerDocMod =
+    playerDoc?.levels[Math.max(0, Math.min(2, (playerSquad.doctrineLevel ?? 1) - 1))];
+  if (playerDocMod?.dotBonusPct) {
+    playerRelicMech.dotDamageBonusPct += playerDocMod.dotBonusPct;
   }
 
   const ctx: ResolverContext = {
@@ -190,6 +297,10 @@ export function simulateSquadBattle(input: SimulateBattleInput): BattleResult {
     events,
     attackerFaction: input.attackerSquad.faction,
     playerDamageBonusPct,
+    playerRelicMech,
+    unitPerks,
+    actedFirstHit: new Set<string>(),
+    cheatDeathUsed: new Set<string>(),
     totals: { attackerDamage: 0, defenderDamage: 0 },
   };
 
@@ -510,8 +621,20 @@ export function simulateSquadBattle(input: SimulateBattleInput): BattleResult {
         if (!u.alive) break;
         if (st.id === 'burn' || st.id === 'bleed' || st.id === 'poison') {
           const pct = st.id === 'poison' ? 0.1 : st.id === 'burn' ? 0.09 : 0.08;
-          const dmg = Math.max(3, Math.round(u.maxHp * pct));
+          const dotMult =
+            u.faction === 'enemy' ? 1 + playerRelicMech.dotDamageBonusPct / 100 : 1;
+          const dmg = Math.max(3, Math.round(u.maxHp * pct * dotMult));
           u.hp = Math.max(0, u.hp - dmg);
+          if (
+            u.hp <= 0 &&
+            u.faction === 'player' &&
+            playerRelicMech.cheatDeathOnce &&
+            ctx.cheatDeathUsed &&
+            !ctx.cheatDeathUsed.has(u.unitId)
+          ) {
+            ctx.cheatDeathUsed.add(u.unitId);
+            u.hp = 1;
+          }
           if (u.faction === input.attackerSquad.faction) {
             ctx.totals.defenderDamage += dmg;
           } else {
@@ -542,6 +665,32 @@ export function simulateSquadBattle(input: SimulateBattleInput): BattleResult {
         st.duration -= 1;
       }
       u.statuses = u.statuses.filter((s) => s.duration > 0);
+
+      // Player Doctrine Round-End Heal (Sacred Choir)
+      if (u.alive && u.faction === 'player' && playerDocMod?.roundEndHealPct && u.hp < u.maxHp) {
+        const dHeal = Math.max(4, Math.round((u.maxHp * playerDocMod.roundEndHealPct) / 100));
+        u.hp = Math.min(u.maxHp, u.hp + dHeal);
+        events.push({
+          type: 'heal',
+          sourceId: u.unitId,
+          targetId: u.unitId,
+          amount: dHeal,
+          targetHpAfter: u.hp,
+          targetMaxHp: u.maxHp,
+        });
+      }
+
+      // Player Relic Round-End Cleanse (Purifying Silver Thurible / Saintess Halo)
+      if (u.alive && u.faction === 'player' && playerRelicMech.cleanseOnRoundEnd) {
+        let removed = false;
+        u.statuses = u.statuses.filter((st) => {
+          if (!removed && STATUS_METADATA[st.id].isDebuff) {
+            removed = true;
+            return false;
+          }
+          return true;
+        });
+      }
     }
 
     // Round end passives
@@ -581,8 +730,10 @@ export function simulateSquadBattle(input: SimulateBattleInput): BattleResult {
     (u) => u.faction === input.defenderSquad.faction && !u.alive
   ).length;
 
+  // Balanced slower engagement XP so 6 main chapters bring heroes to mid-T2 (~Lv.20-26)
+  // and Endless Ch.7+ unlocks T3 (Lv.40 -> Lv.60)!
   const xpEarned =
-    26 + defenderCasualties * 14 + (winner === 'player' ? 22 : 10);
+    14 + defenderCasualties * 7 + (winner === 'player' ? 10 : 4);
 
   return {
     seed: input.seed,

@@ -27,6 +27,8 @@ import {
   TOTAL_CAMPAIGN_ACTS,
 } from '../engine/campaignGenerator';
 import { relicRegistry } from '../engine/registries';
+import { canPromoteUnit } from '../engine/rosterManager';
+import { getRankQuotaForChapter, OFFICER_RANKS } from '../data/ranks';
 import { CHAPTER_STORY_SCRIPTS } from '../data/story/campaignStory';
 import { getPortraitDataUrlSync } from '../pixi/textureLoader';
 import { useGameStore } from '../store/gameStore';
@@ -99,6 +101,12 @@ export const CampaignMapView: React.FC = () => {
   const activeStep = chapterCampaign.steps[chapterCampaign.currentStepIndex];
   const protagonists = Object.values(units).filter((u) => u.isProtagonist);
   const activeSquadCount = squads.filter((s) => s.unitIds.length > 0).length;
+  const promotableCount = Object.values(units).filter((u) => canPromoteUnit(u).ok).length;
+  const isEndless = chapterCampaign.chapter > TOTAL_CAMPAIGN_ACTS;
+  const highestUnlockedRank =
+    [...OFFICER_RANKS]
+      .reverse()
+      .find((r) => getRankQuotaForChapter(r.id, chapterCampaign.chapter) > 0) ?? OFFICER_RANKS[0];
 
   return (
     <div className="h-full w-full flex flex-col bg-[#0c0a09]">
@@ -115,7 +123,7 @@ export const CampaignMapView: React.FC = () => {
           </button>
           <div>
             <div className="text-[10px] uppercase tracking-[0.22em] text-[#b39864] font-display">
-              STORY CAMPAIGN · {DIFFICULTY_CONFIGS[difficulty].name} · SEED #{runSeed}
+              {isEndless ? 'ENDLESS ABYSS EXPEDITION' : 'STORY CAMPAIGN'} · {DIFFICULTY_CONFIGS[difficulty].name} · 最高可封【{highestUnlockedRank.name}·{highestUnlockedRank.maxMembers}人】 · SEED #{runSeed}
             </div>
             <h1 className="text-lg font-bold text-[#f6ebd4]">
               {chapterCampaign.chapterName}{' '}
@@ -157,7 +165,8 @@ export const CampaignMapView: React.FC = () => {
           >
             <Users className="w-4 h-4" />
             <span>
-              军营编队 ({squads.length}队 / {Object.keys(units).length}人)
+              军营 ({squads.length}队/{Object.keys(units).length}人)
+              {promotableCount > 0 ? ` · ✨${promotableCount}可晋` : ''}
             </span>
           </button>
           <button
@@ -210,32 +219,48 @@ export const CampaignMapView: React.FC = () => {
 
       {/* Main SRPG Chapter War-Room Content */}
       <main className="flex-1 overflow-y-auto p-5 flex flex-col items-center justify-center gap-5 bg-gradient-to-b from-[#120f0c] via-[#0e0b09] to-[#090807]">
-        {/* 6-Chapter Grand Progress Bar */}
-        <div className="w-[1060px] max-w-full flex items-center justify-between gap-2">
-          {Array.from({ length: TOTAL_CAMPAIGN_ACTS }, (_, idx) => {
-            const ch = idx + 1;
-            const meta = CHAPTER_METADATA[ch];
-            const isPast = ch < chapterCampaign.chapter;
-            const isCurr = ch === chapterCampaign.chapter;
-            return (
-              <div
-                key={ch}
-                className={`flex-1 px-3 py-2 rounded border text-center transition ${
-                  isCurr
-                    ? 'bg-[#362615] border-[#fbbf24] text-[#fde68a] shadow-lg'
-                    : isPast
-                    ? 'bg-[#172b1e] border-[#4ade80]/50 text-[#86efac]'
-                    : 'bg-black/40 border-[#8e7447]/25 text-[#7a6d59]'
-                }`}
-              >
-                <div className="text-[10px] font-display tracking-wider">CHAPTER {ch}</div>
-                <div className="text-xs font-bold truncate mt-0.5">
-                  {meta?.name.split('·')[1]?.trim() ?? `第${ch}章`}
-                </div>
+        {/* 6-Chapter Grand Progress Bar OR Endless Abyss Depth Banner */}
+        {isEndless ? (
+          <div className="w-[1060px] max-w-full rounded-lg border border-[#c084fc]/60 bg-gradient-to-r from-[#241236] via-[#341645] to-[#1f102b] px-5 py-3 flex flex-wrap items-center justify-between gap-3 shadow-lg">
+            <div>
+              <div className="text-[10px] font-display tracking-[0.25em] text-[#d8b4fe]">
+                ENDLESS ABYSS DEPTH · 层数 {chapterCampaign.chapter - TOTAL_CAMPAIGN_ACTS}（第 {chapterCampaign.chapter} 幕）
               </div>
-            );
-          })}
-        </div>
+              <div className="text-sm font-bold text-[#fae8ff] mt-0.5">
+                无尽深渊远征进行中 · 敌军将持续成长至三阶 Lv.60 与 9 人满编，检验终极铁誓军团！
+              </div>
+            </div>
+            <div className="text-xs px-3 py-1 rounded bg-black/40 border border-[#c084fc]/45 text-[#e9d5ff]">
+              当前可封最高官职：{highestUnlockedRank.name}（限 {highestUnlockedRank.maxMembers} 人）
+            </div>
+          </div>
+        ) : (
+          <div className="w-[1060px] max-w-full flex items-center justify-between gap-2">
+            {Array.from({ length: TOTAL_CAMPAIGN_ACTS }, (_, idx) => {
+              const ch = idx + 1;
+              const meta = CHAPTER_METADATA[ch];
+              const isPast = ch < chapterCampaign.chapter;
+              const isCurr = ch === chapterCampaign.chapter;
+              return (
+                <div
+                  key={ch}
+                  className={`flex-1 px-3 py-2 rounded border text-center transition ${
+                    isCurr
+                      ? 'bg-[#362615] border-[#fbbf24] text-[#fde68a] shadow-lg'
+                      : isPast
+                      ? 'bg-[#172b1e] border-[#4ade80]/50 text-[#86efac]'
+                      : 'bg-black/40 border-[#8e7447]/25 text-[#7a6d59]'
+                  }`}
+                >
+                  <div className="text-[10px] font-display tracking-wider">CHAPTER {ch}</div>
+                  <div className="text-xs font-bold truncate mt-0.5">
+                    {meta?.name.split('·')[1]?.trim() ?? `第${ch}章`}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
 
         {/* 9-Step Chapter March Timeline */}
         <div className="panel-parchment rounded-lg p-6 w-[1060px] max-w-full shadow-2xl">

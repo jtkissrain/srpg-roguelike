@@ -3,7 +3,7 @@
 // Pathfinding, path reconstruction, capturable villages/strongholds, role-based AI
 // ============================================================================
 
-import type { Squad, TacticalMapState, UnitInstance } from './types';
+import type { MapFeature, Squad, TacticalMapState, UnitInstance } from './types';
 import { terrainRegistry } from './registries';
 import { getSquadAttackRange, getSquadHpSummary, getSquadMoveRange } from './rosterManager';
 
@@ -128,6 +128,46 @@ export function canSquadCaptureTile(map: TacticalMapState, squad: Squad): boolea
   const terrain = terrainRegistry.get(tile.terrain);
   if (!terrain.capturable) return false;
   return tile.owner !== 'player';
+}
+
+export function getFeatureAt(map: TacticalMapState, x: number, y: number): MapFeature | undefined {
+  return (map.features ?? []).find((f) => f.x === x && f.y === y);
+}
+
+/** Returns an interactive map feature (chest / enemy barracks / neutral or enemy ballista) the squad can trigger right now */
+export function getInteractableFeatureForSquad(
+  map: TacticalMapState,
+  squad: Squad
+): MapFeature | null {
+  if (squad.faction !== 'player') return null;
+  const feat = getFeatureAt(map, squad.mapX, squad.mapY);
+  if (!feat) return null;
+  if (feat.type === 'treasure_chest' && !feat.opened) return feat;
+  if (feat.type === 'enemy_barracks' && !feat.destroyed && feat.owner !== 'player') return feat;
+  if (feat.type === 'ballista_tower' && feat.owner !== 'player') return feat;
+  return null;
+}
+
+/** If squad stands on a player-owned Ballista Tower unused this turn, returns alive enemy squad IDs within 2..5 tiles */
+export function getBallistaTargetsForSquad(
+  map: TacticalMapState,
+  squad: Squad,
+  allUnitsById: Record<string, UnitInstance>
+): string[] {
+  if (squad.faction !== 'player' || squad.hasActed) return [];
+  const feat = getFeatureAt(map, squad.mapX, squad.mapY);
+  if (!feat || feat.type !== 'ballista_tower' || feat.owner !== 'player' || feat.usedThisTurn) {
+    return [];
+  }
+  const targets: string[] = [];
+  for (const e of map.enemySquads) {
+    if (getSquadHpSummary(e, allUnitsById).aliveCount === 0) continue;
+    const d = manhattan(squad.mapX, squad.mapY, e.mapX, e.mapY);
+    if (d >= 2 && d <= 5) {
+      targets.push(e.id);
+    }
+  }
+  return targets;
 }
 
 export function getAttackableEnemyIds(
@@ -374,12 +414,12 @@ export function checkTacticalVictory(
     }
   }
 
-  // Always allow victory if all enemy squads AND remaining reinforcements are wiped out!
+  // Immediately win as soon as ALL alive enemy squads on the battlefield are eliminated!
+  // Never force players to wait around for unspawned future reinforcement waves or barracks spawns.
   const anyEnemyAlive = map.enemySquads.some(
     (e) => getSquadHpSummary(e, allUnitsById).aliveCount > 0
   );
-  const pendingReinf = map.reinforcements.some((w) => !w.triggered);
-  if (!anyEnemyAlive && !pendingReinf) {
+  if (!anyEnemyAlive) {
     return 'victory';
   }
 

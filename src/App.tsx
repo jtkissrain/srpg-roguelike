@@ -35,6 +35,8 @@ export const App: React.FC = () => {
   const reenterFromExit = useGameStore((s) => s.reenterFromExit);
   const inspectedUnitId = useGameStore((s) => s.inspectedUnitId);
   const setInspectedUnitId = useGameStore((s) => s.setInspectedUnitId);
+  const pendingPromotionUnitIds = useGameStore((s) => s.pendingPromotionUnitIds);
+  const dismissPromotionPopup = useGameStore((s) => s.dismissPromotionPopup);
   const units = useGameStore((s) => s.units);
   const tacticalMap = useGameStore((s) => s.tacticalMap);
   const activeBattleResult = useGameStore((s) => s.activeBattleResult);
@@ -111,10 +113,18 @@ export const App: React.FC = () => {
     setShowSystemMenu,
   ]);
 
-  const inspectedUnit = inspectedUnitId
-    ? units[inspectedUnitId] ?? tacticalMap?.enemyUnits[inspectedUnitId] ?? null
+  const autoPromoUnitId =
+    !inspectedUnitId && !activeBattleResult && !activeStoryDialog && !exitedGame
+      ? pendingPromotionUnitIds.find((id) => Boolean(units[id])) ?? null
+      : null;
+
+  const activeModalUnitId = inspectedUnitId ?? autoPromoUnitId;
+  const isAutoPromotionAlert = !inspectedUnitId && Boolean(autoPromoUnitId);
+
+  const inspectedUnit = activeModalUnitId
+    ? units[activeModalUnitId] ?? tacticalMap?.enemyUnits[activeModalUnitId] ?? null
     : null;
-  const inspectedIsPlayer = Boolean(inspectedUnitId && units[inspectedUnitId]);
+  const inspectedIsPlayer = Boolean(activeModalUnitId && units[activeModalUnitId]);
 
   const showFloatingSystemBtn =
     !exitedGame &&
@@ -182,9 +192,16 @@ export const App: React.FC = () => {
         <UnitDetailModal
           unit={inspectedUnit}
           faction={inspectedIsPlayer ? 'player' : 'enemy'}
-          canPromote={inspectedIsPlayer && !tacticalMap}
+          canPromote={inspectedIsPlayer && (!tacticalMap || isAutoPromotionAlert)}
           canEditProfile={inspectedIsPlayer}
-          onClose={() => setInspectedUnitId(null)}
+          isPromotionAlert={isAutoPromotionAlert}
+          onClose={() => {
+            if (isAutoPromotionAlert && autoPromoUnitId) {
+              dismissPromotionPopup(autoPromoUnitId);
+            } else {
+              setInspectedUnitId(null);
+            }
+          }}
         />
       )}
 

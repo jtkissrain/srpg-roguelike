@@ -7,12 +7,14 @@ import type {
   ChapterCampaignState,
   ChapterStep,
   ClassDef,
+  CustomDifficultyConfig,
   CustomStageDef,
   CustomStageEnemySpec,
   DifficultyLevel,
   EliteAffixId,
   GridCol,
   GridRow,
+  MapFeature,
   MapTile,
   ReinforcementWave,
   ShopOffer,
@@ -25,10 +27,13 @@ import type {
 } from './types';
 import {
   classRegistry,
+  equipmentRegistry,
   findStagesForChapterBattle,
+  getCustomDifficultyConfig,
   relicRegistry,
 } from './registries';
 import { createUnitInstance, getSquadHpSummary } from './rosterManager';
+import { getClassMaxLevel } from './statCalculator';
 import { SeededRNG } from './rng';
 
 export interface DifficultyConfig {
@@ -77,13 +82,33 @@ export const DIFFICULTY_CONFIGS: Record<DifficultyLevel, DifficultyConfig> = {
 
 export const TOTAL_CAMPAIGN_ACTS = 6;
 
+export function createDefaultCustomDifficultyConfig(): CustomDifficultyConfig {
+  return {
+    enabled: false,
+    xpMult: 1.0,
+    goldMult: 1.0,
+    enemyCarryoverFactor: 1.0,
+    postBattleHealOverride: null,
+    endlessStatGrowthPerAct: 0.12,
+    endlessLevelStepPerAct: 6,
+    chapters: {
+      1: { statMult: 0.98, levelOffset: 0, squadCountDelta: 0, maxSquadSize: 4 },
+      2: { statMult: 1.12, levelOffset: 0, squadCountDelta: 0, maxSquadSize: 4 },
+      3: { statMult: 1.16, levelOffset: 0, squadCountDelta: 0, maxSquadSize: 5 },
+      4: { statMult: 1.2, levelOffset: 0, squadCountDelta: 0, maxSquadSize: 6 },
+      5: { statMult: 1.24, levelOffset: 0, squadCountDelta: 0, maxSquadSize: 6 },
+      6: { statMult: 1.28, levelOffset: 0, squadCountDelta: 0, maxSquadSize: 7 },
+    },
+  };
+}
+
 export const CHAPTER_METADATA: Record<number, { name: string; subtitle: string; theme: string }> = {
   1: { name: '第一章 · 灰烬边境', subtitle: '集结铁誓八杰，收复灰烬双桥关隘', theme: 'ashfront' },
   2: { name: '第二章 · 枯骨荒原', subtitle: '穿越腐毒沼泽，破除白骨陵寝死灵阵', theme: 'marsh' },
   3: { name: '第三章 · 铁誓古堡', subtitle: '老兵晋升二阶，三桥强攻光复古堡', theme: 'citadel' },
   4: { name: '第四章 · 血月圣城', subtitle: '二阶大军会战圣城广场与大教堂', theme: 'cathedral' },
-  5: { name: '第五章 · 日蚀深渊', subtitle: '雪岭要塞坚守合围，迎来三阶巅峰', theme: 'snow' },
-  6: { name: '第六章 · 终末王座', subtitle: '八路三阶大军齐发，决战血月双王', theme: 'throne' },
+  5: { name: '第五章 · 日蚀深渊', subtitle: '雪岭要塞坚守合围，精锐纵横驰骋', theme: 'snow' },
+  6: { name: '第六章 · 终末王座', subtitle: '封授铁誓大将军，决战血月双王迎来大捷', theme: 'throne' },
 };
 
 export const ELITE_AFFIX_METADATA: Record<
@@ -166,13 +191,19 @@ export function generateChapterCampaign(
   baseSeed: number
 ): ChapterCampaignState {
   const rng = new SeededRNG(baseSeed + chapter * 7919);
-  const meta = CHAPTER_METADATA[chapter] ?? {
-    name: `第 ${chapter} 章 · 铁誓征途`,
-    subtitle: '步步为营，收复失地',
-    theme: 'ashfront',
-  };
+  const isEndless = chapter > TOTAL_CAMPAIGN_ACTS;
+  const cycleChapter = ((chapter - 1) % TOTAL_CAMPAIGN_ACTS) + 1;
+  const endlessCycle = Math.floor((chapter - 1) / TOTAL_CAMPAIGN_ACTS);
+  const baseMeta = CHAPTER_METADATA[cycleChapter] ?? CHAPTER_METADATA[1];
+  const meta = isEndless
+    ? {
+        name: `无尽第 ${chapter} 幕 · ${baseMeta.name.split('·')[1]?.trim() ?? '深渊裂隙'}（深渊 ${endlessCycle + 1} 阶）`,
+        subtitle: `无尽深渊远征 · 三阶 Lv.60 突破、9 人满编史诗大会战与传说神装掉落`,
+        theme: baseMeta.theme,
+      }
+    : baseMeta;
 
-  const pool = [...(CHAPTER_ARCHETYPES[chapter] ?? CHAPTER_ARCHETYPES[1])];
+  const pool = [...(CHAPTER_ARCHETYPES[cycleChapter] ?? CHAPTER_ARCHETYPES[1])];
   const pickArchetype = (): MapArchetypeId => {
     const idx = rng.int(0, pool.length - 1);
     const chosen = pool[idx];
@@ -187,7 +218,7 @@ export function generateChapterCampaign(
     'swift',
     'reinforcement',
   ];
-  const affixCount = chapter >= 3 ? 2 : 1;
+  const affixCount = chapter >= 9 ? 3 : chapter >= 3 ? 2 : 1;
   const eliteAffixes: EliteAffixId[] = [];
   const affixPool = [...allAffixes];
   for (let i = 0; i < affixCount && affixPool.length > 0; i++) {
@@ -195,7 +226,7 @@ export function generateChapterCampaign(
     eliteAffixes.push(affixPool.splice(idx, 1)[0]);
   }
 
-  const storyStages = findStagesForChapterBattle(chapter, 'story');
+  const storyStages = findStagesForChapterBattle(cycleChapter, 'story');
   const storyStage = storyStages[0];
 
   const arch1 = pickArchetype();
@@ -335,31 +366,68 @@ function applyDifficultyScalingToEnemyUnit(
   chapter: number
 ): UnitInstance {
   const cfg = DIFFICULTY_CONFIGS[difficulty];
-  // Stepped 6-Chapter curve: keep Ch.1 smooth, steadily intensify Ch.2-6 alongside larger enemy armies
-  const chapterFactor =
+  const custom = getCustomDifficultyConfig();
+  const chKey = Math.min(6, Math.max(1, chapter));
+  const endlessDepth = Math.max(0, chapter - TOTAL_CAMPAIGN_ACTS);
+
+  const defaultChapterFactor =
     chapter === 1
       ? 0.98
       : chapter === 2
-      ? 1.12
-      : chapter === 3
       ? 1.16
+      : chapter === 3
+      ? 1.22
       : chapter === 4
       ? 1.28
       : chapter === 5
-      ? 1.28
-      : 1.26;
-  const mult = cfg.enemyStatMult * chapterFactor;
+      ? 1.36
+      : chapter === 6
+      ? 1.42
+      : 1.42 + endlessDepth * (custom?.endlessStatGrowthPerAct ?? 0.1);
 
-  if (Math.abs(mult - 1) < 0.01) return unit;
+  const chapterFactor =
+    custom && chapter <= 6 && custom.chapters[chKey]
+      ? custom.chapters[chKey].statMult
+      : custom && endlessDepth > 0
+      ? (custom.chapters[6]?.statMult ?? 1.28) + endlessDepth * custom.endlessStatGrowthPerAct
+      : defaultChapterFactor;
 
   const cls = classRegistry.get(unit.classId);
   if (!cls) return unit;
 
-  const hpDelta = Math.round(unit.maxHp * (mult - 1));
-  const atkDelta = Math.round(cls.baseStats.atk * (mult - 1));
-  const magDelta = Math.round(cls.baseStats.mag * (mult - 1));
-  const defDelta = Math.round(cls.baseStats.def * (mult - 1) * 0.72);
-  const resDelta = Math.round(cls.baseStats.res * (mult - 1) * 0.72);
+  // Simulated prior-tier promotion carryover for enemy Tier 2 / Tier 3 veterans!
+  // Fixes the root cause where player promotions carried over 19/58 levels of growth while enemies started blank.
+  const carryFactor = custom ? custom.enemyCarryoverFactor : 1.0;
+  let carryHp = 0;
+  let carryAtk = 0;
+  let carryMag = 0;
+  let carryDef = 0;
+  let carryRes = 0;
+  let carrySpd = 0;
+  if (carryFactor > 0 && cls.tier >= 2) {
+    const simLevels = cls.tier === 2 ? 14 : 34;
+    carryHp = Math.round(cls.growth.maxHp * simLevels * 0.55 * carryFactor);
+    carryAtk = Math.round(cls.growth.atk * simLevels * 0.52 * carryFactor);
+    carryMag = Math.round(cls.growth.mag * simLevels * 0.52 * carryFactor);
+    carryDef = Math.round(cls.growth.def * simLevels * 0.48 * carryFactor);
+    carryRes = Math.round(cls.growth.res * simLevels * 0.48 * carryFactor);
+    carrySpd = Math.round(cls.growth.spd * simLevels * 0.42 * carryFactor);
+  }
+
+  const mult = cfg.enemyStatMult * chapterFactor;
+  const lvlBonus = Math.max(0, unit.level - 1);
+  const tierScale = cls.tier === 1 ? 1.0 : cls.tier === 2 ? 0.68 : 0.56;
+  const curAtk = cls.baseStats.atk + cls.growth.atk * tierScale * lvlBonus;
+  const curMag = cls.baseStats.mag + cls.growth.mag * tierScale * lvlBonus;
+  const curDef = cls.baseStats.def + cls.growth.def * tierScale * lvlBonus;
+  const curRes = cls.baseStats.res + cls.growth.res * tierScale * lvlBonus;
+
+  const hpDelta = Math.round((unit.maxHp + carryHp) * (mult - 1)) + carryHp;
+  const atkDelta = Math.round((curAtk + carryAtk) * (mult - 1)) + carryAtk;
+  const magDelta = Math.round((curMag + carryMag) * (mult - 1)) + carryMag;
+  const defDelta = Math.round((curDef + carryDef) * (mult - 1) * 0.68) + carryDef;
+  const resDelta = Math.round((curRes + carryRes) * (mult - 1) * 0.68) + carryRes;
+  const spdDelta = carrySpd;
 
   const nextMaxHp = Math.max(25, unit.maxHp + hpDelta);
   return {
@@ -373,6 +441,7 @@ function applyDifficultyScalingToEnemyUnit(
       mag: (unit.bonusStats?.mag ?? 0) + magDelta,
       def: (unit.bonusStats?.def ?? 0) + defDelta,
       res: (unit.bonusStats?.res ?? 0) + resDelta,
+      spd: (unit.bonusStats?.spd ?? 0) + spdDelta,
     },
   };
 }
@@ -385,22 +454,28 @@ function buildEnemySquadFromSpec(
   seedOffset: number
 ): { squad: Squad; units: Record<string, UnitInstance> } {
   const cfg = DIFFICULTY_CONFIGS[difficulty];
+  const custom = getCustomDifficultyConfig();
+  const chKey = Math.min(6, Math.max(1, chapter));
+  const customLvlOffset = custom?.chapters[chKey]?.levelOffset ?? 0;
+  const endlessDepth = Math.max(0, chapter - TOTAL_CAMPAIGN_ACTS);
+  const endlessLvlAdd = endlessDepth * (custom?.endlessLevelStepPerAct ?? 6);
   const units: Record<string, UnitInstance> = {};
   const unitIds: string[] = [];
 
   spec.units.forEach((uSpec, uIdx) => {
-    const raw = createUnitInstance(
-      uSpec.classId,
-      Math.max(1, Math.min(20, uSpec.level + cfg.levelOffset)),
-      {
-        id: `${idPrefix}_u${uIdx}`,
-        name: uSpec.name,
-        faction: 'enemy',
-        row: uSpec.row,
-        col: uSpec.col,
-        seedIndex: seedOffset + uIdx * 3,
-      }
+    const maxL = getClassMaxLevel(uSpec.classId);
+    const resolvedLv = Math.max(
+      1,
+      Math.min(maxL, uSpec.level + cfg.levelOffset + customLvlOffset + endlessLvlAdd)
     );
+    const raw = createUnitInstance(uSpec.classId, resolvedLv, {
+      id: `${idPrefix}_u${uIdx}`,
+      name: uSpec.name,
+      faction: 'enemy',
+      row: uSpec.row,
+      col: uSpec.col,
+      seedIndex: seedOffset + uIdx * 3,
+    });
     const scaled = applyDifficultyScalingToEnemyUnit(raw, difficulty, chapter);
     units[scaled.id] = scaled;
     unitIds.push(scaled.id);
@@ -473,6 +548,128 @@ export function spawnReinforcementWave(
   });
 
   return { enemySquads: newSquads, enemyUnits: newUnits };
+}
+
+/** Generates zero-timer interactive battlefield props: Treasure Chests, Ballista Towers, Enemy Barracks */
+function generateMapFeatures(
+  tiles: MapTile[][],
+  width: number,
+  height: number,
+  chapter: number,
+  battleType: 'skirmish' | 'elite' | 'story',
+  occupied: Set<string>,
+  seed: number
+): MapFeature[] {
+  const rng = new SeededRNG(seed + 5151);
+  const features: MapFeature[] = [];
+  const used = new Set<string>(occupied);
+
+  const pickPassableTile = (
+    minX: number,
+    maxX: number,
+    minY: number,
+    maxY: number,
+    preferTerrains?: TerrainType[]
+  ): { x: number; y: number } | null => {
+    const candidates: Array<{ x: number; y: number; score: number }> = [];
+    for (let y = Math.max(1, minY); y <= Math.min(height - 2, maxY); y++) {
+      for (let x = Math.max(1, minX); x <= Math.min(width - 2, maxX); x++) {
+        const key = `${x},${y}`;
+        if (used.has(key)) continue;
+        const t = tiles[y][x].terrain;
+        if (t === 'water' || t === 'mountain' || t === 'stronghold' || t === 'village') continue;
+        const score = preferTerrains?.includes(t) ? 10 : 1;
+        candidates.push({ x, y, score });
+      }
+    }
+    if (candidates.length === 0) return null;
+    candidates.sort((a, b) => b.score - a.score);
+    const topSlice = candidates.slice(0, Math.max(1, Math.min(12, candidates.length)));
+    const chosen = rng.pick(topSlice);
+    used.add(`${chosen.x},${chosen.y}`);
+    return { x: chosen.x, y: chosen.y };
+  };
+
+  // 1. Treasure Chests (1 on Skirmish, 2 on Elite/Story) on flanks/ruins/highlands!
+  const chestCount = battleType === 'skirmish' ? 1 : 2;
+  for (let i = 0; i < chestCount; i++) {
+    const minY = i === 0 ? 1 : Math.floor(height * 0.55);
+    const maxY = i === 0 ? Math.floor(height * 0.45) : height - 2;
+    const pos = pickPassableTile(
+      Math.floor(width * 0.3),
+      Math.floor(width * 0.85),
+      minY,
+      maxY,
+      ['ruins', 'forest', 'hill']
+    );
+    if (pos) {
+      features.push({
+        id: `feat_chest_${i}_${seed}`,
+        type: 'treasure_chest',
+        x: pos.x,
+        y: pos.y,
+        owner: 'neutral',
+        opened: false,
+        label: i === 0 ? '古代战地宝箱' : '军团秘藏铁箱',
+      });
+    }
+  }
+
+  // 2. Tactical Ballista / Catapult Tower (Elite, Story, or 55% Skirmish) on strategic hill/fort
+  if (battleType !== 'skirmish' || rng.chance(55)) {
+    const pos = pickPassableTile(
+      Math.floor(width * 0.28),
+      Math.floor(width * 0.58),
+      2,
+      height - 3,
+      ['hill', 'fort', 'ruins']
+    );
+    if (pos) {
+      features.push({
+        id: `feat_ballista_${seed}`,
+        type: 'ballista_tower',
+        x: pos.x,
+        y: pos.y,
+        owner: 'neutral',
+        usedThisTurn: false,
+        label: '战地重弩炮台',
+      });
+    }
+  }
+
+  // 3. Enemy Forward Barracks (Ch.2+ Elite & Story, plus Endless Skirmish) — spawns patrol every 3 turns until captured!
+  const barracksCount =
+    chapter >= 5 && battleType === 'story'
+      ? 2
+      : (chapter >= 2 && battleType !== 'skirmish') || chapter >= 7
+      ? 1
+      : 0;
+  for (let b = 0; b < barracksCount; b++) {
+    const minY = b === 0 ? 1 : Math.floor(height * 0.55);
+    const maxY = b === 0 ? Math.floor(height * 0.45) : height - 2;
+    const pos = pickPassableTile(
+      Math.floor(width * 0.65),
+      width - 2,
+      minY,
+      maxY,
+      ['fort', 'road', 'plains']
+    );
+    if (pos) {
+      features.push({
+        id: `feat_barracks_${b}_${seed}`,
+        type: 'enemy_barracks',
+        x: pos.x,
+        y: pos.y,
+        owner: 'enemy',
+        destroyed: false,
+        spawnInterval: 3,
+        lastSpawnTurn: 1,
+        label: '敌军前线兵营',
+      });
+    }
+  }
+
+  return features;
 }
 
 function buildEncounterFromCustomStage(
@@ -595,13 +792,28 @@ function buildEncounterFromCustomStage(
     });
   }
 
+  const featureOccupied = new Set<string>([
+    ...deploymentZones.map((z) => `${z.x},${z.y}`),
+    ...enemySquads.map((e) => `${e.mapX},${e.mapY}`),
+  ]);
+  const features = generateMapFeatures(
+    tiles,
+    stage.width,
+    stage.height,
+    chapter,
+    battleType,
+    featureOccupied,
+    stage.id.length * 997 + chapter * 31
+  );
+
   return {
     map: {
       id: `map_${stage.id}_${Date.now().toString(36)}`,
-      title: stage.title,
+      title: chapter > TOTAL_CAMPAIGN_ACTS ? `[无尽第${chapter}幕] ${stage.title}` : stage.title,
       subtitle: stage.subtitle,
       act: chapter,
       chapter,
+      isEndless: chapter > TOTAL_CAMPAIGN_ACTS,
       battleType,
       nodeType: battleType === 'story' ? 'boss' : battleType,
       width: stage.width,
@@ -615,11 +827,12 @@ function buildEncounterFromCustomStage(
       deploymentZones,
       affixes,
       reinforcements,
+      features,
       enemySquads,
       enemyUnits,
       playerSquadsDeployed: initialDeployed.map((s) => s.id),
       battleLog: [
-        `战前部署：${stage.title}（全军 ${initialDeployed.length} 支战团出战 · 调整阵位后点击「全军出击」）`,
+        `战前部署：${stage.title}（全军 ${initialDeployed.length} 支战团出战 · 敌军 ${enemySquads.length} 队 · 击破全敌即胜）`,
       ],
       isCustomStage: true,
       customRewardGold: stage.rewardGold,
@@ -629,8 +842,7 @@ function buildEncounterFromCustomStage(
 }
 
 /**
- * Big-Map Procedural Battlefield Generator (10 Distinct Archetypes!)
- * Ch.1: 3-5 squads | Ch.2-6: 5-11 squads + structured squad comps + multi-wave reinforcements
+ * Big-Map Procedural Battlefield Generator (10 Distinct Archetypes + Endless Ch.7+!)
  */
 export function generateChapterBattle(
   step: ChapterStep,
@@ -638,15 +850,16 @@ export function generateChapterBattle(
   difficulty: DifficultyLevel = 'standard'
 ): { map: TacticalMapState; deployedSquadPositions: Record<string, { x: number; y: number }> } {
   const chapter = step.chapter;
+  const cycleChapter = ((chapter - 1) % TOTAL_CAMPAIGN_ACTS) + 1;
   const battleType: 'skirmish' | 'elite' | 'story' =
     step.type === 'story_battle' ? 'story' : step.type === 'elite' ? 'elite' : 'skirmish';
   const rng = new SeededRNG(step.seed);
   const affixes = step.affixes ?? [];
 
-  // 1. Story battles ALWAYS load curated big-map story stages; Skirmish/Elite mix curated templates (40%) + procedural archetypes (60%)!
-  const matchingTemplates = findStagesForChapterBattle(chapter, battleType, step.customStageId);
+  // 1. Story battles ALWAYS load curated big-map story stages (Endless cycles through them with scaled enemies!)
+  const matchingTemplates = findStagesForChapterBattle(cycleChapter, battleType, step.customStageId);
   if (matchingTemplates.length > 0) {
-    if (battleType === 'story' || step.customStageId || rng.chance(40)) {
+    if (battleType === 'story' || step.customStageId || (chapter <= 6 && rng.chance(35))) {
       const picked = rng.pick(matchingTemplates);
       return buildEncounterFromCustomStage(
         picked,
@@ -666,7 +879,7 @@ export function generateChapterBattle(
 
   const archetype: MapArchetypeId =
     (step.archetype as MapArchetypeId) ??
-    rng.pick(CHAPTER_ARCHETYPES[chapter] ?? CHAPTER_ARCHETYPES[1]);
+    rng.pick(CHAPTER_ARCHETYPES[cycleChapter] ?? CHAPTER_ARCHETYPES[1]);
 
   const baseTerrain: TerrainType = archetype === 'frozen_ridge' ? 'snow' : 'plains';
   const tiles: MapTile[][] = [];
@@ -818,15 +1031,27 @@ export function generateChapterBattle(
     }
   }
 
-  // Strict 6-Chapter Enemy Tier & Level Scaling
+  // Calibrated 6-Chapter + Endless (Ch.7+) Enemy Tier & Level Scaling:
+  // Ch.1-3: T1 Lv.1->20 | Ch.4-6: T2 Lv.3->28 (matching Mid-T2 players!) | Endless Ch.7+: T2 Lv.28->40 & T3 Lv.4->60!
+  const custom = getCustomDifficultyConfig();
+  const chKey = Math.min(6, Math.max(1, chapter));
+  const customLvlOffset = custom?.chapters[chKey]?.levelOffset ?? 0;
+  const customSquadDelta = custom?.chapters[chKey]?.squadCountDelta ?? 0;
+  const customMaxSize = custom?.chapters[chKey]?.maxSquadSize;
+  const endlessDepth = Math.max(0, chapter - TOTAL_CAMPAIGN_ACTS);
+
   const maxTier: 1 | 2 | 3 =
-    chapter >= 6
+    chapter >= 9
       ? 3
-      : chapter === 5
-      ? battleType === 'story' || (difficulty === 'nightmare' && step.index >= 5)
+      : chapter === 8
+      ? battleType === 'story' || battleType === 'elite'
         ? 3
         : 2
-      : chapter === 4
+      : chapter === 7
+      ? battleType === 'story'
+        ? 3
+        : 2
+      : chapter >= 4
       ? 2
       : chapter === 3
       ? battleType === 'story' || (difficulty !== 'standard' && step.index >= 5)
@@ -836,17 +1061,27 @@ export function generateChapterBattle(
 
   const baseLevel =
     chapter === 1
-      ? Math.min(7, 1 + Math.floor(step.index * 0.75))
+      ? Math.min(8, 1 + Math.floor(step.index * 0.85))
       : chapter === 2
       ? Math.min(15, 8 + Math.floor(step.index * 0.85))
       : chapter === 3
-      ? Math.min(19, 14 + Math.floor(step.index * 0.8))
+      ? maxTier === 2
+        ? Math.min(6, 2 + Math.floor(step.index * 0.5))
+        : Math.min(20, 14 + Math.floor(step.index * 0.75))
       : chapter === 4
-      ? Math.min(14, 5 + Math.floor(step.index * 1.1))
+      ? Math.min(12, 3 + Math.floor(step.index * 1.1))
       : chapter === 5
-      ? Math.min(19, 12 + Math.floor(step.index * 1.0))
-      : Math.min(16, 6 + Math.floor(step.index * 1.2));
-  const enemyLevel = Math.max(1, Math.min(20, baseLevel + cfg.levelOffset));
+      ? Math.min(20, 11 + Math.floor(step.index * 1.1))
+      : chapter === 6
+      ? Math.min(28, 19 + Math.floor(step.index * 1.1))
+      : chapter === 7
+      ? maxTier === 3
+        ? Math.min(8, 2 + Math.floor(step.index * 0.7))
+        : Math.min(38, 28 + Math.floor(step.index * 1.2))
+      : Math.min(60, 4 + (chapter - 8) * (custom?.endlessLevelStepPerAct ?? 6) + Math.floor(step.index * 0.9));
+
+  const tierCap = maxTier === 1 ? 20 : maxTier === 2 ? 40 : 60;
+  const enemyLevel = Math.max(1, Math.min(tierCap, baseLevel + cfg.levelOffset + customLvlOffset));
 
   const allClasses = classRegistry.getAll();
   const buildPool = (roles: ClassDef['role'][]) => {
@@ -873,8 +1108,7 @@ export function generateChapterBattle(
     return rng.pick(pools.all.length > 0 ? pools.all : allClasses);
   };
 
-  // Multi-Squad Enemy Counts — Primary Mid-to-Late Game Difficulty Lever!
-  // Ch.1 stays smooth (3-4 skirmish / 5 elite); Ch.2-6 scale into sweeping multi-squad battles!
+  // Multi-Squad Enemy Counts — Ch.1 gentle, Ch.2-6 multi-squad armies, Endless up to 13 squads!
   const nightmareBonus = difficulty === 'nightmare' ? 1 : 0;
   const skirmishByChapter: Record<number, number> = {
     1: step.index === 0 ? 3 : 4,
@@ -892,21 +1126,37 @@ export function generateChapterBattle(
     5: 10,
     6: 11,
   };
-  const squadCount =
+  const rawSquadCount =
     (battleType === 'elite'
-      ? eliteByChapter[chapter] ?? 9
-      : skirmishByChapter[chapter] ?? 7) + nightmareBonus;
+      ? (eliteByChapter[chapter] ?? Math.min(13, 11 + Math.floor(endlessDepth * 0.5)))
+      : (skirmishByChapter[chapter] ?? Math.min(11, 9 + Math.floor(endlessDepth * 0.5)))) +
+    nightmareBonus +
+    customSquadDelta;
+  const squadCount = Math.max(2, Math.min(16, rawSquadCount));
 
-  // Synchronized Squad Size Cap (2-4 in Ch.1 -> 4-5 in Ch.3-4 -> 5-6 in Ch.5-6)
+  // Synchronized Squad Size Cap (supports up to 9-unit full 3x3 squads in Endless & Custom Difficulty!)
   const unitCountForSquad = (sIdx: number): number => {
+    let baseSize: number;
     if (chapter === 1) {
-      if (step.index === 0) return sIdx === 0 ? 3 : 2;
-      return Math.min(4, (battleType === 'elite' ? 3 : 2) + (sIdx < 2 ? 1 : 0));
+      baseSize = step.index === 0 ? (sIdx === 0 ? 3 : 2) : Math.min(4, (battleType === 'elite' ? 3 : 2) + (sIdx < 2 ? 1 : 0));
+    } else if (chapter === 2) {
+      baseSize = Math.min(4, 3 + (sIdx < 3 || battleType === 'elite' ? 1 : 0));
+    } else if (chapter === 3) {
+      baseSize = Math.min(5, 4 + (battleType === 'elite' || sIdx < 2 ? 1 : 0));
+    } else if (chapter === 4) {
+      baseSize = Math.min(6, 4 + (sIdx < 3 || battleType === 'elite' ? 1 : 0) + (battleType === 'elite' && sIdx === 0 ? 1 : 0));
+    } else if (chapter === 5) {
+      baseSize = Math.min(6, 5 + (battleType === 'elite' || sIdx < 3 ? 1 : 0));
+    } else if (chapter === 6) {
+      baseSize = Math.min(7, 5 + (sIdx < 4 ? 1 : 0) + (battleType === 'elite' && sIdx < 2 ? 1 : 0));
+    } else {
+      // Endless Ch.7+: scale smoothly from 6-7 up to full 9-unit 3x3 armies!
+      baseSize = Math.min(9, 6 + Math.floor(endlessDepth * 0.7) + (battleType === 'elite' || sIdx < 2 ? 1 : 0));
     }
-    if (chapter === 2) return Math.min(4, 3 + (sIdx < 3 || battleType === 'elite' ? 1 : 0));
-    if (chapter === 3) return Math.min(5, 4 + (battleType === 'elite' || sIdx < 2 ? 1 : 0));
-    if (chapter === 4) return Math.min(5, 4 + (sIdx < 4 || battleType === 'elite' ? 1 : 0));
-    return Math.min(6, 5 + (battleType === 'elite' || sIdx < 3 ? 1 : 0));
+    if (customMaxSize) {
+      return Math.max(2, Math.min(9, Math.min(customMaxSize, baseSize + Math.max(0, customMaxSize - 6))));
+    }
+    return Math.max(2, Math.min(9, baseSize));
   };
 
   const enemySquads: Squad[] = [];
@@ -1085,6 +1335,20 @@ export function generateChapterBattle(
     deployedSquadPositions[sq.id] = { x: sp.x, y: sp.y };
   });
 
+  const featureOccupied = new Set<string>([
+    ...deploymentZones.map((z) => `${z.x},${z.y}`),
+    ...enemySquads.map((e) => `${e.mapX},${e.mapY}`),
+  ]);
+  const features = generateMapFeatures(
+    tiles,
+    width,
+    height,
+    chapter,
+    battleType,
+    featureOccupied,
+    step.seed
+  );
+
   return {
     map: {
       id: `map_${step.id}_${step.seed}`,
@@ -1092,10 +1356,11 @@ export function generateChapterBattle(
       subtitle: `${MAP_ARCHETYPE_LABELS[archetype]}（${width}×${height}）· ${
         affixes.length > 0
           ? `精英词缀：${affixes.map((a) => ELITE_AFFIX_METADATA[a].name).join(' / ')}`
-          : '全歼敌军即可获胜，占领村庄可获军费与疗伤补给'
+          : '全歼场上敌军即获胜，可探索宝箱、夺取弩炮台与摧毁敌军兵营'
       }`,
       act: chapter,
       chapter,
+      isEndless: chapter > TOTAL_CAMPAIGN_ACTS,
       battleType,
       nodeType: battleType === 'story' ? 'boss' : battleType,
       width,
@@ -1107,11 +1372,12 @@ export function generateChapterBattle(
       deploymentZones,
       affixes,
       reinforcements,
+      features,
       enemySquads,
       enemyUnits,
       playerSquadsDeployed: initialDeployed.map((s) => s.id),
       battleLog: [
-        `战前部署：${step.title}（${cfg.name} · 全军 ${initialDeployed.length} 队出战 · 敌军 ${enemySquads.length} 队${reinforcements.length > 0 ? ' + 增援' : ''}）`,
+        `战前部署：${step.title}（${cfg.name} · 全军 ${initialDeployed.length} 队出战 · 敌军 ${enemySquads.length} 队）`,
       ],
       isCustomStage: false,
     },
@@ -1170,6 +1436,48 @@ function pickWeightedRelicIds(
   return picked;
 }
 
+export function pickWeightedEquipmentIds(
+  rng: SeededRNG,
+  chapter: number,
+  isHigh: boolean,
+  count = 3
+): string[] {
+  const all = equipmentRegistry.getAll();
+  if (all.length === 0) return [];
+  const weights: Record<'common' | 'rare' | 'legendary', number> =
+    chapter >= 7
+      ? { common: 0, rare: 35, legendary: 65 }
+      : chapter >= 5
+      ? isHigh
+        ? { common: 5, rare: 45, legendary: 50 }
+        : { common: 15, rare: 50, legendary: 35 }
+      : chapter >= 3
+      ? isHigh
+        ? { common: 15, rare: 60, legendary: 25 }
+        : { common: 35, rare: 55, legendary: 10 }
+      : isHigh
+      ? { common: 45, rare: 50, legendary: 5 }
+      : { common: 75, rare: 23, legendary: 2 };
+
+  const picked: string[] = [];
+  const pool = [...all];
+  while (picked.length < count && pool.length > 0) {
+    const totalW = pool.reduce((sum, eq) => sum + Math.max(1, weights[eq.rarity]), 0);
+    let roll = rng.next() * totalW;
+    let chosenIdx = 0;
+    for (let i = 0; i < pool.length; i++) {
+      roll -= Math.max(1, weights[pool[i].rarity]);
+      if (roll <= 0) {
+        chosenIdx = i;
+        break;
+      }
+    }
+    picked.push(pool[chosenIdx].id);
+    pool.splice(chosenIdx, 1);
+  }
+  return picked;
+}
+
 export function generateChapterVictoryReward(
   step: ChapterStep,
   ownedRelicIds: readonly string[],
@@ -1179,25 +1487,27 @@ export function generateChapterVictoryReward(
 ): VictoryReward {
   const rng = new SeededRNG(step.seed + 4242);
   const cfg = DIFFICULTY_CONFIGS[difficulty];
+  const custom = getCustomDifficultyConfig();
   const chapter = step.chapter;
   const isStory = step.type === 'story_battle';
   const isElite = step.type === 'elite';
 
   const baseGold =
     customRewardGold ??
-    (isStory ? 220 + chapter * 75 : isElite ? 150 + chapter * 45 : 90 + chapter * 30);
-  const gold = Math.round(baseGold * cfg.goldMult);
+    (isStory ? 220 + chapter * 75 : isElite ? 150 + chapter * 45 : 95 + chapter * 30);
+  const gold = Math.round(baseGold * cfg.goldMult * (custom?.goldMult ?? 1.0));
 
-  // Calibrated for 6 battles/chapter across 6 chapters (36 battles total):
-  // - Ch.1..Ch.3 pre-Story (~17 battles) -> T1 Lv.20 (Promote to T2!)
-  // - Ch.4 Story (~7 battles as T2) -> T2 Lv.10-12 ("2阶半"!)
-  // - Ch.5 pre-Story (~12 battles as T2) -> T2 Lv.20 (Promote to T3!)
-  // - Ch.6 Final Story -> T3 Lv.12-16
-  const xpPerUnit =
-    (isStory ? 185 : isElite ? 150 : 120) + (chapter - 1) * 32;
+  // Calibrated slower XP curve for 20 / 40 / 60 caps:
+  // - Ch.1..Ch.3 end -> T1 Lv.20 (Promote to T2!)
+  // - Ch.4..Ch.6 end -> T2 Lv.20-26 ("二阶中段" at Ch.6 finale!)
+  // - Endless Ch.7..9+ -> T2 Lv.40 (Promote to T3!) -> climb toward T3 Lv.60!
+  const baseXp =
+    chapter <= 6
+      ? (isStory ? 195 : isElite ? 160 : 125) + (chapter - 1) * 26
+      : (isStory ? 410 : isElite ? 340 : 280) + (chapter - 7) * 55;
+  const xpPerUnit = baseXp;
 
-  const unlockTier3 =
-    playerMaxTier >= 3 || chapter >= 6 || (chapter === 5 && step.index >= 6);
+  const unlockTier3 = playerMaxTier >= 3 || chapter >= 8;
   const unlockTier2 =
     unlockTier3 ||
     playerMaxTier >= 2 ||
@@ -1221,7 +1531,7 @@ export function generateChapterVictoryReward(
 
   if (unlockTier3) {
     pickUnique(t3);
-    pickUnique(chapter >= 6 || isStory ? t3 : t2);
+    pickUnique(chapter >= 9 || isStory ? t3 : t2);
     pickUnique(t2.length > 0 ? t2 : t3);
   } else if (unlockTier2) {
     pickUnique(t2);
@@ -1234,10 +1544,10 @@ export function generateChapterVictoryReward(
   const recruitChoices = pickedClasses.map((cls, i) => {
     const startLvl =
       cls.tier === 3
-        ? Math.min(12, Math.max(1, (chapter - 5) * 4 + Math.floor(step.index / 2)))
+        ? Math.min(35, Math.max(1, (chapter - 8) * 5 + Math.floor(step.index / 2) + 1))
         : cls.tier === 2
-        ? Math.min(16, Math.max(1, (chapter - 3) * 6 + Math.floor(step.index * 0.8)))
-        : Math.min(18, Math.max(1, (chapter - 1) * 6 + Math.floor(step.index * 0.8) + 1));
+        ? Math.min(32, Math.max(1, (chapter - 4) * 7 + Math.floor(step.index * 0.9) + 1))
+        : Math.min(18, Math.max(1, (chapter - 1) * 6 + Math.floor(step.index * 0.7) + 1));
     return createUnitInstance(cls.id, startLvl, {
       faction: 'player',
       seedIndex: rng.int(1, 200) + i,
@@ -1250,14 +1560,23 @@ export function generateChapterVictoryReward(
     relicChoices = pickWeightedRelicIds(rng, chapter, isElite || isStory, ownedRelicIds, 3);
   }
 
+  // Drop personal Equipment on Elite, Story, and skirmish #2 / #3 (index === 1 or 5)
+  let equipmentChoices: string[] = [];
+  if (isElite || isStory || step.index === 1 || step.index === 5) {
+    equipmentChoices = pickWeightedEquipmentIds(rng, chapter, isElite || isStory, 3);
+  }
+
   return {
     gold,
     xpPerUnit,
     recruitChoices,
     relicChoices,
+    equipmentChoices,
     claimedRecruit: false,
     claimedRelic: relicChoices.length === 0,
+    claimedEquipment: equipmentChoices.length === 0,
     isActBoss: isStory,
+    isEndlessChapter: chapter > TOTAL_CAMPAIGN_ACTS,
   };
 }
 
@@ -1271,7 +1590,7 @@ export function generateShopOffers(
   const rng = new SeededRNG(seed + 888);
   const offers: ShopOffer[] = [];
 
-  const unlockTier3 = playerMaxTier >= 3 || chapter >= 6 || (chapter === 5 && stepIndex >= 6);
+  const unlockTier3 = playerMaxTier >= 3 || chapter >= 8;
   const unlockTier2 = unlockTier3 || playerMaxTier >= 2 || chapter >= 4 || (chapter === 3 && stepIndex >= 6);
 
   const playable = classRegistry.getAll().filter((c) => !c.enemyOnly);
@@ -1291,7 +1610,7 @@ export function generateShopOffers(
 
   if (unlockTier3) {
     pickUnique(t3);
-    pickUnique(chapter >= 6 ? t3 : t2);
+    pickUnique(chapter >= 9 ? t3 : t2);
     pickUnique(t2);
   } else if (unlockTier2) {
     pickUnique(t2);
@@ -1304,10 +1623,10 @@ export function generateShopOffers(
   pickedClasses.forEach((cls, idx) => {
     const startLvl =
       cls.tier === 3
-        ? Math.min(12, Math.max(1, (chapter - 5) * 4 + Math.floor(stepIndex / 2)))
+        ? Math.min(35, Math.max(1, (chapter - 8) * 5 + Math.floor(stepIndex / 2) + 1))
         : cls.tier === 2
-        ? Math.min(16, Math.max(1, (chapter - 3) * 6 + Math.floor(stepIndex * 0.8)))
-        : Math.min(18, Math.max(1, (chapter - 1) * 6 + Math.floor(stepIndex * 0.8) + 1));
+        ? Math.min(32, Math.max(1, (chapter - 4) * 7 + Math.floor(stepIndex * 0.9) + 1))
+        : Math.min(18, Math.max(1, (chapter - 1) * 6 + Math.floor(stepIndex * 0.7) + 1));
     const unit = createUnitInstance(cls.id, startLvl, {
       faction: 'player',
       seedIndex: rng.int(1, 500) + idx,
@@ -1315,13 +1634,13 @@ export function generateShopOffers(
     offers.push({
       id: `shop_unit_${idx}`,
       kind: 'unit',
-      price: cls.recruitCost + (chapter - 1) * 8,
+      price: cls.recruitCost + Math.min(60, (chapter - 1) * 8),
       purchased: false,
       unit,
     });
   });
 
-  // 3 Relic offers (replacing legacy leadership/deploy_cap slot with an extra Relic!)
+  // 3 Relic offers
   const relicIdsPicked = pickWeightedRelicIds(rng, chapter, stepIndex >= 7, ownedRelicIds, 3);
   relicIdsPicked.forEach((rId, idx) => {
     const relic = relicRegistry.get(rId);
@@ -1332,6 +1651,20 @@ export function generateShopOffers(
       price: relic.rarity === 'legendary' ? 165 : relic.rarity === 'rare' ? 110 : 70,
       purchased: false,
       relicId: relic.id,
+    });
+  });
+
+  // 3 Personal Equipment offers!
+  const eqIdsPicked = pickWeightedEquipmentIds(rng, chapter, stepIndex >= 7, 3);
+  eqIdsPicked.forEach((eqId, idx) => {
+    const eq = equipmentRegistry.get(eqId);
+    if (!eq) return;
+    offers.push({
+      id: `shop_equip_${idx}`,
+      kind: 'equipment',
+      price: eq.price,
+      purchased: false,
+      equipmentDefId: eq.id,
     });
   });
 

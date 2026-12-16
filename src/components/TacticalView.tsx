@@ -18,6 +18,9 @@ import {
   canSquadCaptureTile,
   coordKey,
   getAttackableEnemyIds,
+  getBallistaTargetsForSquad,
+  getFeatureAt,
+  getInteractableFeatureForSquad,
   getReachableTiles,
   reconstructPath,
 } from '../engine/tacticalEngine';
@@ -58,6 +61,7 @@ export const TacticalView: React.FC = () => {
   const squads = useGameStore((s) => s.squads);
   const units = useGameStore((s) => s.units);
   const relicIds = useGameStore((s) => s.relicIds);
+  const equipmentInventory = useGameStore((s) => s.equipmentInventory);
   const runSeed = useGameStore((s) => s.runSeed);
   const selectedSquadId = useGameStore((s) => s.selectedSquadId);
   const activeBattleResult = useGameStore((s) => s.activeBattleResult);
@@ -69,6 +73,8 @@ export const TacticalView: React.FC = () => {
   const selectSquad = useGameStore((s) => s.selectSquad);
   const moveSelectedSquad = useGameStore((s) => s.moveSelectedSquad);
   const captureWithSelectedSquad = useGameStore((s) => s.captureWithSelectedSquad);
+  const interactFeatureWithSelectedSquad = useGameStore((s) => s.interactFeatureWithSelectedSquad);
+  const fireBallistaAtEnemy = useGameStore((s) => s.fireBallistaAtEnemy);
   const engageEnemySquad = useGameStore((s) => s.engageEnemySquad);
   const waitSelectedSquad = useGameStore((s) => s.waitSelectedSquad);
   const endPlayerTurn = useGameStore((s) => s.endPlayerTurn);
@@ -83,6 +89,11 @@ export const TacticalView: React.FC = () => {
   const [hoveredTile, setHoveredTile] = useState<{ x: number; y: number } | null>(null);
   const [cameraVp, setCameraVp] = useState<CameraViewportInfo | null>(null);
   const [showLogDrawer, setShowLogDrawer] = useState(false);
+  const [ballistaAimMode, setBallistaAimMode] = useState(false);
+
+  useEffect(() => {
+    setBallistaAimMode(false);
+  }, [selectedSquadId, tacticalMap?.turn]);
 
   // Auto-fade Japanese SRPG phase banner
   useEffect(() => {
@@ -157,6 +168,32 @@ export const TacticalView: React.FC = () => {
     );
   }, [tacticalMap, selectedSquad, allUnitsById, relicIds]);
 
+  const ballistaTargetSquadIds = useMemo(() => {
+    if (
+      !tacticalMap ||
+      tacticalMap.phase !== 'player' ||
+      !selectedSquad ||
+      selectedSquad.faction !== 'player' ||
+      selectedSquad.hasActed
+    ) {
+      return new Set<string>();
+    }
+    return new Set(getBallistaTargetsForSquad(tacticalMap, selectedSquad, allUnitsById));
+  }, [tacticalMap, selectedSquad, allUnitsById]);
+
+  const interactableFeature = useMemo(() => {
+    if (
+      !tacticalMap ||
+      tacticalMap.phase !== 'player' ||
+      !selectedSquad ||
+      selectedSquad.faction !== 'player' ||
+      selectedSquad.hasActed
+    ) {
+      return null;
+    }
+    return getInteractableFeatureForSquad(tacticalMap, selectedSquad);
+  }, [tacticalMap, selectedSquad]);
+
   const hoveredEnemySquad = useMemo(() => {
     if (!hoveredTile || !tacticalMap) return null;
     return (
@@ -191,6 +228,7 @@ export const TacticalView: React.FC = () => {
       defenderSquad: hoveredEnemySquad,
       unitsById: allUnitsById,
       playerRelicIds: relicIds,
+      equipmentByUid: equipmentInventory,
       enemyAffixes: tacticalMap.affixes,
       attackerTerrain: terrainRegistry.get(
         tacticalMap.tiles[selectedSquad.mapY][selectedSquad.mapX].terrain
@@ -207,6 +245,7 @@ export const TacticalView: React.FC = () => {
     runSeed,
     allUnitsById,
     relicIds,
+    equipmentInventory,
   ]);
 
   if (!tacticalMap) return null;
@@ -239,10 +278,21 @@ export const TacticalView: React.FC = () => {
 
     if (tacticalMap.phase !== 'player') return;
 
-    // 1. Clicking an attackable enemy initiates 2D side-view auto-battle!
+    // 1. Clicking an enemy: Ballista barrage (if in ballista aim mode or out of normal range) OR normal battle
     const clickedEnemy = tacticalMap.enemySquads.find(
       (e) => e.mapX === x && e.mapY === y && getSquadHpSummary(e, allUnitsById).aliveCount > 0
     );
+    if (
+      clickedEnemy &&
+      selectedSquad &&
+      selectedSquad.faction === 'player' &&
+      ballistaTargetSquadIds.has(clickedEnemy.id) &&
+      (ballistaAimMode || !attackableSquadIds.has(clickedEnemy.id))
+    ) {
+      fireBallistaAtEnemy(clickedEnemy.id);
+      setBallistaAimMode(false);
+      return;
+    }
     if (
       clickedEnemy &&
       selectedSquad &&
@@ -432,6 +482,7 @@ export const TacticalView: React.FC = () => {
           selectedSquadId={selectedSquadId}
           reachableKeys={reachableKeys}
           attackableSquadIds={attackableSquadIds}
+          ballistaTargetSquadIds={ballistaTargetSquadIds}
           hoveredTile={hoveredTile}
           previewPath={previewPath}
           cameraFocusTarget={cameraFocusTarget}
@@ -608,6 +659,39 @@ export const TacticalView: React.FC = () => {
                   <span>占领据点</span>
                 </button>
               )}
+              {interactableFeature && (
+                <button
+                  onClick={interactFeatureWithSelectedSquad}
+                  className="btn-gold px-3.5 py-1.5 rounded text-xs font-bold flex items-center gap-1 cursor-pointer animate-pulse"
+                >
+                  <Crosshair className="w-3.5 h-3.5" />
+                  <span>
+                    {interactableFeature.type === 'treasure_chest'
+                      ? '开启宝箱'
+                      : interactableFeature.type === 'enemy_barracks'
+                      ? '摧毁敌军兵营'
+                      : '夺取弩炮台'}
+                  </span>
+                </button>
+              )}
+              {ballistaTargetSquadIds.size > 0 && (
+                <button
+                  onClick={() => setBallistaAimMode((v) => !v)}
+                  className={`px-3 py-1.5 rounded text-xs font-bold flex items-center gap-1 cursor-pointer border ${
+                    ballistaAimMode
+                      ? 'bg-[#b45309] border-[#fde047] text-[#fef9c3]'
+                      : 'btn-iron border-[#fbbf24]/70 text-[#fde68a]'
+                  }`}
+                  title="点击带有金色瞄准环的敌军战团，直接发射 24% 最大生命值的远程无反击齐射！"
+                >
+                  <Crosshair className="w-3.5 h-3.5" />
+                  <span>
+                    {ballistaAimMode
+                      ? `请点击金环目标 (${ballistaTargetSquadIds.size})`
+                      : `弩炮齐射 (${ballistaTargetSquadIds.size})`}
+                  </span>
+                </button>
+              )}
               {attackableSquadIds.size > 0 && (
                 <span className="text-[11px] text-[#fca5a5] font-semibold px-1.5 flex items-center gap-1">
                   <Crosshair className="w-3.5 h-3.5 text-[#f87171]" />
@@ -769,6 +853,30 @@ export const TacticalView: React.FC = () => {
                   />
                 ))
               )}
+              {/* Map Interactive Props on Minimap */}
+              {(tacticalMap.features ?? []).map((f) => {
+                if (f.opened || f.destroyed) return null;
+                const fill =
+                  f.type === 'treasure_chest'
+                    ? '#facc15'
+                    : f.type === 'enemy_barracks'
+                    ? '#f97316'
+                    : f.owner === 'player'
+                    ? '#38bdf8'
+                    : '#e2e8f0';
+                return (
+                  <rect
+                    key={f.id}
+                    x={f.x + 0.16}
+                    y={f.y + 0.16}
+                    width={0.68}
+                    height={0.68}
+                    fill={fill}
+                    stroke="#000"
+                    strokeWidth={0.12}
+                  />
+                );
+              })}
               {/* Enemy dots */}
               {tacticalMap.enemySquads.map((e) => {
                 if (getSquadHpSummary(e, allUnitsById).aliveCount === 0) return null;
@@ -845,6 +953,28 @@ export const TacticalView: React.FC = () => {
                     : `中立村庄（占领得 ${inspectedTerrainTile.captureGold ?? 55} G + 回血30%）`}
                 </div>
               )}
+              {(() => {
+                const feat = getFeatureAt(tacticalMap, inspectedTerrainTile.x, inspectedTerrainTile.y);
+                if (!feat) return null;
+                return (
+                  <div className="mt-1 pt-1 border-t border-white/10 text-[10px] text-[#93c5fd]">
+                    机关：{feat.label}
+                    {feat.type === 'treasure_chest'
+                      ? feat.opened
+                        ? '（已开启）'
+                        : '（进驻开启获装备/遗物/金币）'
+                      : feat.type === 'enemy_barracks'
+                      ? feat.destroyed
+                        ? '（已摧毁）'
+                        : `（每${feat.spawnInterval ?? 3}回合出兵，进驻可摧毁）`
+                      : feat.owner === 'player'
+                      ? feat.usedThisTurn
+                        ? '（我方控制 · 本回合已开火）'
+                        : '（我方控制 · 2~5格无反击齐射）'
+                      : '（进驻夺取后可2~5格弩炮轰击）'}
+                  </div>
+                );
+              })()}
             </div>
           )}
         </div>
