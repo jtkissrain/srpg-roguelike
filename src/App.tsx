@@ -186,8 +186,8 @@ export const App: React.FC = () => {
       {activeStoryDialog && <StoryDialogModal />}
       {showBarracks && <BarracksModal />}
       {showCodex && <CodexModal />}
-      {showStageEditor && LocalWorkshopModal && <LocalWorkshopModal />}
       {showSystemMenu && <SystemMenuModal />}
+      {showStageEditor && LocalWorkshopModal && <LocalWorkshopModal />}
       {inspectedUnit && (
         <UnitDetailModal
           unit={inspectedUnit}
