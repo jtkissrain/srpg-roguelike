@@ -5,6 +5,7 @@ import {
   Crosshair,
   Flag,
   Maximize2,
+  RotateCcw,
   ScrollText,
   Settings,
   Shield,
@@ -64,6 +65,7 @@ export const TacticalView: React.FC = () => {
   const equipmentInventory = useGameStore((s) => s.equipmentInventory);
   const runSeed = useGameStore((s) => s.runSeed);
   const selectedSquadId = useGameStore((s) => s.selectedSquadId);
+  const pendingMoveUndo = useGameStore((s) => s.pendingMoveUndo);
   const activeBattleResult = useGameStore((s) => s.activeBattleResult);
   const phaseBanner = useGameStore((s) => s.phaseBanner);
   const cameraFocusTarget = useGameStore((s) => s.cameraFocusTarget);
@@ -72,6 +74,7 @@ export const TacticalView: React.FC = () => {
   const confirmDeploymentStartBattle = useGameStore((s) => s.confirmDeploymentStartBattle);
   const selectSquad = useGameStore((s) => s.selectSquad);
   const moveSelectedSquad = useGameStore((s) => s.moveSelectedSquad);
+  const undoSelectedSquadMove = useGameStore((s) => s.undoSelectedSquadMove);
   const captureWithSelectedSquad = useGameStore((s) => s.captureWithSelectedSquad);
   const interactFeatureWithSelectedSquad = useGameStore((s) => s.interactFeatureWithSelectedSquad);
   const fireBallistaAtEnemy = useGameStore((s) => s.fireBallistaAtEnemy);
@@ -488,6 +491,13 @@ export const TacticalView: React.FC = () => {
           cameraFocusTarget={cameraFocusTarget}
           onTileClick={handleTileClick}
           onTileHover={setHoveredTile}
+          onRightClick={() => {
+            if (pendingMoveUndo) {
+              undoSelectedSquadMove();
+            } else {
+              selectSquad(null);
+            }
+          }}
           onCameraChange={setCameraVp}
         />
 
@@ -700,16 +710,27 @@ export const TacticalView: React.FC = () => {
               )}
               <button
                 onClick={waitSelectedSquad}
-                className="btn-iron px-3 py-1.5 rounded text-xs font-semibold cursor-pointer"
+                className="btn-gold px-3.5 py-1.5 rounded text-xs font-bold cursor-pointer"
               >
-                待机
+                确认待机
               </button>
-              <button
-                onClick={() => selectSquad(null)}
-                className="btn-iron px-2.5 py-1.5 rounded text-xs text-[#a8997e] cursor-pointer"
-              >
-                取消
-              </button>
+              {pendingMoveUndo && pendingMoveUndo.squadId === selectedSquad.id ? (
+                <button
+                  onClick={undoSelectedSquadMove}
+                  className="btn-crimson px-3 py-1.5 rounded text-xs font-bold flex items-center gap-1 cursor-pointer"
+                  title="撤回至移动前原位（也可按鼠标右键或 Esc）"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>撤回原位</span>
+                </button>
+              ) : (
+                <button
+                  onClick={() => selectSquad(null)}
+                  className="btn-iron px-2.5 py-1.5 rounded text-xs text-[#a8997e] cursor-pointer"
+                >
+                  取消
+                </button>
+              )}
             </div>
           )}
 

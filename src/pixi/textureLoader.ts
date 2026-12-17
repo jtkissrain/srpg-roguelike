@@ -69,18 +69,26 @@ export function disposeAppTextures(app: Application): void {
   perAppTextureCache.delete(app);
 }
 
-function loadHtmlImage(src: string): Promise<HTMLImageElement | null> {
+function loadHtmlImage(src: string, timeoutMs = 5000): Promise<HTMLImageElement | null> {
   return new Promise((resolve) => {
+    let settled = false;
+    const finish = (val: HTMLImageElement | null) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(val);
+    };
     const img = new Image();
     img.crossOrigin = 'anonymous';
+    const timer = setTimeout(() => finish(null), timeoutMs);
     img.onload = () => {
       if (img.naturalWidth > 0 && img.naturalHeight > 0) {
-        resolve(img);
+        finish(img);
       } else {
-        resolve(null);
+        finish(null);
       }
     };
-    img.onerror = () => resolve(null);
+    img.onerror = () => finish(null);
     img.src = src;
   });
 }
@@ -765,7 +773,7 @@ async function loadPortraitRawSource(
     }
     rawSourceCache.set(key, canvas);
     assetStatusMap.set(key, 'fallback');
-    previewUrlCache.set(key, canvas.toDataURL('image/png'));
+    previewUrlCache.set(key, canvas.toDataURL('image/jpeg', 0.84));
     return { source: canvas, isFallback: true };
   })();
 
@@ -911,7 +919,7 @@ export function getPortraitDataUrlSync(
     canvas = createFallbackStandeeCanvas(cls);
     rawSourceCache.set(standeeCacheKey, canvas);
   }
-  const url = canvas.toDataURL('image/png');
+  const url = canvas.toDataURL('image/jpeg', 0.84);
   previewUrlCache.set(key, url);
   // Probe real faction PNG asynchronously without allocating a WebGL texture
   void loadPortraitRawSource(classId, 'idle', faction);

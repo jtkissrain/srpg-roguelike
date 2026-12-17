@@ -297,6 +297,7 @@ interface GameState {
   // Tactical Big-Map Battle State
   tacticalMap: TacticalMapState | null;
   selectedSquadId: string | null;
+  pendingMoveUndo: { squadId: string; fromX: number; fromY: number } | null;
   activeBattleResult: BattleResult | null;
   pendingEnemyTurn: PendingEnemyTurnStep | null;
   phaseBanner: PhaseBannerState | null;
@@ -392,6 +393,7 @@ interface GameState {
   confirmDeploymentStartBattle: () => void;
   selectSquad: (squadId: string | null) => void;
   moveSelectedSquad: (x: number, y: number) => void;
+  undoSelectedSquadMove: () => void;
   captureWithSelectedSquad: () => void;
   interactFeatureWithSelectedSquad: () => void;
   fireBallistaAtEnemy: (targetSquadId: string) => void;
@@ -633,6 +635,7 @@ export const useGameStore = create<GameState>()(
       interludeFullCampDone: false,
       tacticalMap: null,
       selectedSquadId: null,
+      pendingMoveUndo: null,
       activeBattleResult: null,
       pendingEnemyTurn: null,
       phaseBanner: null,
@@ -740,6 +743,7 @@ export const useGameStore = create<GameState>()(
           tacticalMap: null,
           activeStepIndex: null,
           selectedSquadId: null,
+          pendingMoveUndo: null,
           activeBattleResult: null,
           pendingEnemyTurn: null,
           phaseBanner: null,
@@ -1764,21 +1768,30 @@ export const useGameStore = create<GameState>()(
             : st.squads.flatMap((sq) => sq.unitIds);
         if (targets.length === 0) return;
 
-        const mapping = computeSmartAutoEquip(targets, st.units, st.equipmentInventory);
-        const nextUnits: Record<string, UnitInstance> = { ...st.units };
-        let equippedCount = 0;
+        const { assignments, equippedCount, unassignedCount } = computeSmartAutoEquip(
+          targets,
+          st.units,
+          st.equipmentInventory
+        );
+        if (equippedCount === 0) {
+          set({
+            toastMessage:
+              unassignedCount > 0
+                ? `当前 ${unassignedCount} 件无主装备没有对应的第一优先职业空位，请手动按需选配。`
+                : '当前没有可自动分配的无主装备（已有装备均保持不变）。',
+          });
+          return;
+        }
 
-        for (const uid of targets) {
+        const nextUnits: Record<string, UnitInstance> = { ...st.units };
+        for (const [uid, assign] of Object.entries(assignments)) {
           const u = nextUnits[uid];
-          const assign = mapping[uid];
-          if (!u || !assign) continue;
+          if (!u) continue;
           const updated: UnitInstance = {
             ...u,
-            weaponUid: assign.weaponUid ?? undefined,
-            accessoryUid: assign.accessoryUid ?? undefined,
+            weaponUid: assign.weaponUid ?? u.weaponUid,
+            accessoryUid: assign.accessoryUid ?? u.accessoryUid,
           };
-          if (assign.weaponUid) equippedCount++;
-          if (assign.accessoryUid) equippedCount++;
           const stats = computeUnitStats(updated, st.relicIds, undefined, {
             equipmentByUid: st.equipmentInventory,
           });
@@ -1793,7 +1806,10 @@ export const useGameStore = create<GameState>()(
         soundEngine.playSfx('click');
         set({
           units: nextUnits,
-          toastMessage: `一键智能配装完成！已按职业定位自动装配 ${equippedCount} 件武器与饰品。`,
+          toastMessage:
+            unassignedCount > 0
+              ? `精准配装完成：已为第一优先职业空位装备 ${equippedCount} 件无主装备，其余 ${unassignedCount} 件留待手动选配。`
+              : `精准配装完成：已将全部 ${equippedCount} 件无主装备精准配给对应第一优先职业！`,
         });
       },
 
@@ -1955,7 +1971,23 @@ export const useGameStore = create<GameState>()(
         });
       },
 
-      selectSquad: (squadId) => set({ selectedSquadId: squadId }),
+      selectSquad: (squadId) => {
+        const st = get();
+        if (st.pendingMoveUndo && squadId !== st.pendingMoveUndo.squadId) {
+          const { squadId: undoId, fromX, fromY } = st.pendingMoveUndo;
+          set({
+            squads: st.squads.map((sq) =>
+              sq.id === undoId
+                ? { ...sq, mapX: fromX, mapY: fromY, hasMoved: false, hasActed: false }
+                : sq
+            ),
+            pendingMoveUndo: null,
+            selectedSquadId: squadId,
+          });
+          return;
+        }
+        set({ selectedSquadId: squadId });
+      },
 
       moveSelectedSquad: (x, y) => {
         const st = get();
@@ -1972,42 +2004,49 @@ export const useGameStore = create<GameState>()(
         const reachable = getReachableTiles(st.tacticalMap, squad, allSquads, allUnits, st.relicIds);
         if (!reachable.has(`${x},${y}`)) return;
 
+        const fromX = squad.mapX;
+        const fromY = squad.mapY;
+        const movedActually = fromX !== x || fromY !== y;
+
         const nextSquads = st.squads.map((sq) =>
           sq.id === squad.id ? { ...sq, mapX: x, mapY: y, hasMoved: true } : sq
         );
 
         soundEngine.playSfx('click');
-        const movedSquad = nextSquads.find((s) => s.id === squad.id)!;
-        const canAttackNow =
-          getAttackableEnemyIds(
-            movedSquad,
-            x,
-            y,
-            st.tacticalMap.enemySquads,
-            allUnits,
-            st.relicIds,
-            st.tacticalMap
-          ).length > 0;
-        const canCapNow = canSquadCaptureTile(st.tacticalMap, movedSquad);
-        const canInteractFeature = Boolean(getInteractableFeatureForSquad(st.tacticalMap, movedSquad));
-        const canFireBallista =
-          getBallistaTargetsForSquad(st.tacticalMap, movedSquad, allUnits).length > 0;
-        const keepActive = canAttackNow || canCapNow || canInteractFeature || canFireBallista;
 
-        const finalizedSquads = keepActive
-          ? nextSquads
-          : nextSquads.map((sq) => (sq.id === squad.id ? { ...sq, hasActed: true } : sq));
-
+        // Classic SRPG Move-Aim-Undo: always keep the moved squad active & undoable until player commits attack/action/wait!
         set({
-          squads: finalizedSquads,
-          selectedSquadId: keepActive ? squad.id : null,
+          squads: nextSquads,
+          selectedSquadId: squad.id,
+          pendingMoveUndo: movedActually ? { squadId: squad.id, fromX, fromY } : null,
           tacticalMap: {
             ...st.tacticalMap,
             battleLog: [
               ...st.tacticalMap.battleLog.slice(-18),
-              `${squad.name} 行军至 (${x + 1}, ${y + 1})。`,
+              `${squad.name} 试探行军至 (${x + 1}, ${y + 1})（未发起进攻前可随时撤回）。`,
             ],
           },
+        });
+      },
+
+      undoSelectedSquadMove: () => {
+        const st = get();
+        if (!st.tacticalMap || st.tacticalMap.phase !== 'player' || !st.pendingMoveUndo) return;
+        const { squadId, fromX, fromY } = st.pendingMoveUndo;
+        const sq = st.squads.find((s) => s.id === squadId);
+        if (!sq || sq.hasActed) {
+          set({ pendingMoveUndo: null });
+          return;
+        }
+        soundEngine.playSfx('click');
+        set({
+          squads: st.squads.map((s) =>
+            s.id === squadId
+              ? { ...s, mapX: fromX, mapY: fromY, hasMoved: false, hasActed: false }
+              : s
+          ),
+          selectedSquadId: squadId,
+          pendingMoveUndo: null,
         });
       },
 
@@ -2084,6 +2123,7 @@ export const useGameStore = create<GameState>()(
           squads: nextSquads,
           tacticalMap: nextMap,
           selectedSquadId: null,
+          pendingMoveUndo: null,
           toastMessage: logMsg,
         });
       },
@@ -2167,6 +2207,7 @@ export const useGameStore = create<GameState>()(
           equipmentInventory: nextEq,
           squads: nextSquads,
           selectedSquadId: keepSelected ? squad.id : null,
+          pendingMoveUndo: null,
           tacticalMap: {
             ...st.tacticalMap,
             features: nextFeatures,
@@ -2239,6 +2280,7 @@ export const useGameStore = create<GameState>()(
           squads: nextSquads,
           tacticalMap: nextMap,
           selectedSquadId: null,
+          pendingMoveUndo: null,
           toastMessage: logMsg,
         });
       },
@@ -2251,6 +2293,7 @@ export const useGameStore = create<GameState>()(
             sq.id === st.selectedSquadId ? { ...sq, hasMoved: true, hasActed: true } : sq
           ),
           selectedSquadId: null,
+          pendingMoveUndo: null,
         });
       },
 
@@ -2296,7 +2339,7 @@ export const useGameStore = create<GameState>()(
           backgroundId: bgId,
         });
 
-        set({ activeBattleResult: result });
+        set({ activeBattleResult: result, pendingMoveUndo: null });
       },
 
       finishBattleCutscene: () => {
@@ -2395,6 +2438,7 @@ export const useGameStore = create<GameState>()(
 
         set({
           selectedSquadId: null,
+          pendingMoveUndo: null,
           phaseBanner: {
             text: 'ENEMY PHASE',
             subtext: `第 ${st.tacticalMap.turn} 回合 · 敌军行动`,
@@ -2812,6 +2856,8 @@ function completeTacticalVictory(
   set({
     units: nextPlayerUnits,
     tacticalMap: null,
+    selectedSquadId: null,
+    pendingMoveUndo: null,
     activeBattleResult: null,
     pendingEnemyTurn: null,
     phaseBanner: null,
@@ -2868,11 +2914,17 @@ function runEnemyStep(
     });
 
     if (action.attackTargetSquadId) {
-      get().engageEnemySquad(enemy.id, action.attackTargetSquadId);
+      const atkTargetId = action.attackTargetSquadId;
+      // Pause briefly after moving so players clearly watch the enemy squad march up before combat opens!
+      setTimeout(() => {
+        if (get().tacticalMap) {
+          get().engageEnemySquad(enemy.id, atkTargetId);
+        }
+      }, moved ? 420 : 180);
       return;
     }
 
-    setTimeout(() => runEnemyStep(get, set), moved ? 200 : 75);
+    setTimeout(() => runEnemyStep(get, set), moved ? 460 : 140);
     return;
   }
 

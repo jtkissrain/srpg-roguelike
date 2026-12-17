@@ -27,6 +27,7 @@ export const ALL_EQUIPMENT: EquipmentDef[] = [
     price: 60,
     description: '物攻 +6，物防 +3，对【骑兵】伤害 +20%。',
     roleAffinity: ['vanguard', 'striker'],
+    primaryRole: 'striker',
     statBonus: { atk: 6, def: 3 },
     bonusVsTag: { tag: 'cavalry', mult: 1.2 },
   },
@@ -237,6 +238,7 @@ export const ALL_EQUIPMENT: EquipmentDef[] = [
     price: 55,
     description: '物防 +7，生命 +20。坚实可靠的制式副盾。',
     roleAffinity: ['vanguard', 'striker'],
+    primaryRole: 'vanguard',
     statBonus: { def: 7, maxHp: 20 },
   },
   {
@@ -292,6 +294,7 @@ export const ALL_EQUIPMENT: EquipmentDef[] = [
     price: 60,
     description: '开战自动获得 2 回合「圣愈」，魔强 +4，生命 +18。',
     roleAffinity: ['arcane', 'support', 'vanguard'],
+    primaryRole: 'support',
     statBonus: { mag: 4, maxHp: 18 },
     startingStatus: { statusId: 'regen', duration: 2 },
   },

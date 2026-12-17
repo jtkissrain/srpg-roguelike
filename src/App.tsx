@@ -39,6 +39,8 @@ export const App: React.FC = () => {
   const dismissPromotionPopup = useGameStore((s) => s.dismissPromotionPopup);
   const units = useGameStore((s) => s.units);
   const tacticalMap = useGameStore((s) => s.tacticalMap);
+  const pendingMoveUndo = useGameStore((s) => s.pendingMoveUndo);
+  const undoSelectedSquadMove = useGameStore((s) => s.undoSelectedSquadMove);
   const activeBattleResult = useGameStore((s) => s.activeBattleResult);
   const bgmVolume = useGameStore((s) => s.bgmVolume);
   const sfxVolume = useGameStore((s) => s.sfxVolume);
@@ -90,6 +92,8 @@ export const App: React.FC = () => {
         setShowBarracks(false);
       } else if (showSystemMenu) {
         setShowSystemMenu(false);
+      } else if (pendingMoveUndo) {
+        undoSelectedSquadMove();
       } else if (screen !== 'title') {
         setShowSystemMenu(true);
       }
@@ -104,6 +108,7 @@ export const App: React.FC = () => {
     showCodex,
     showBarracks,
     showSystemMenu,
+    pendingMoveUndo,
     screen,
     setInspectedUnitId,
     closeStoryDialog,
@@ -111,6 +116,7 @@ export const App: React.FC = () => {
     setShowCodex,
     setShowBarracks,
     setShowSystemMenu,
+    undoSelectedSquadMove,
   ]);
 
   const autoPromoUnitId =

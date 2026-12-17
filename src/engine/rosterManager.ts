@@ -126,72 +126,109 @@ export function scoreEquipmentForUnit(unit: UnitInstance, eq: EquipmentDef): num
   return score;
 }
 
-/** Computes a full Smart Auto-Equip mapping for target units using all unequipped items in inventory */
+/**
+ * Hidden First-Priority Class Auto-Equip:
+ * 1. ONLY distributes currently UNOWNED (unequipped) items — never strips or shuffles already-equipped gear!
+ * 2. Matches each unowned item strictly to its hidden first-priority role (`primaryRole ?? roleAffinity[0]`,
+ *    skipping universal 6-role items like Grand Marshal Seal so the player assigns those manually).
+ * 3. Ranks candidate units strictly by: Protagonist -> Class Tier -> Level (descending).
+ * 4. Equips to the highest-priority matching unit with an EMPTY slot; anything unmatched stays unowned for manual choice!
+ */
 export function computeSmartAutoEquip(
   targetUnitIds: string[],
   unitsById: Record<string, UnitInstance>,
   equipmentInventory: Record<string, EquipmentInstance>
-): Record<string, { weaponUid: string | null; accessoryUid: string | null }> {
-  const targetSet = new Set(targetUnitIds);
-  // Collect all equipment UIDs NOT equipped by units outside targetSet
-  const lockedUids = new Set<string>();
+): {
+  assignments: Record<string, { weaponUid?: string; accessoryUid?: string }>;
+  equippedCount: number;
+  unassignedCount: number;
+} {
+  // Identify every item currently worn by ANY unit in the roster — NEVER touch already-equipped gear!
+  const alreadyEquippedUids = new Set<string>();
   for (const u of Object.values(unitsById)) {
-    if (targetSet.has(u.id)) continue;
-    if (u.weaponUid) lockedUids.add(u.weaponUid);
-    if (u.accessoryUid) lockedUids.add(u.accessoryUid);
+    if (u.weaponUid) alreadyEquippedUids.add(u.weaponUid);
+    if (u.accessoryUid) alreadyEquippedUids.add(u.accessoryUid);
   }
 
-  const freeWeapons: Array<{ uid: string; def: EquipmentDef }> = [];
-  const freeAccessories: Array<{ uid: string; def: EquipmentDef }> = [];
-  for (const inst of Object.values(equipmentInventory)) {
-    if (lockedUids.has(inst.uid)) continue;
-    const def = equipmentRegistry.get(inst.defId);
-    if (!def) continue;
-    if (def.slot === 'weapon') freeWeapons.push({ uid: inst.uid, def });
-    else freeAccessories.push({ uid: inst.uid, def });
-  }
+  const rarityOrder: Record<EquipmentDef['rarity'], number> = {
+    legendary: 3,
+    rare: 2,
+    common: 1,
+  };
 
-  // Prioritize higher-rank captains, protagonists, and higher-tier/level units
+  const unownedItems = Object.values(equipmentInventory)
+    .filter((inst) => !alreadyEquippedUids.has(inst.uid))
+    .map((inst) => ({ uid: inst.uid, def: equipmentRegistry.get(inst.defId) }))
+    .filter((entry): entry is { uid: string; def: EquipmentDef } => Boolean(entry.def))
+    .sort((a, b) => {
+      const rDiff = rarityOrder[b.def.rarity] - rarityOrder[a.def.rarity];
+      if (rDiff !== 0) return rDiff;
+      return b.def.price - a.def.price;
+    });
+
+  // Sort candidate units strictly by: Protagonist -> Tier -> Level descending
   const orderedUnits = targetUnitIds
     .map((id) => unitsById[id])
     .filter((u): u is UnitInstance => Boolean(u))
     .sort((a, b) => {
-      const rDiff = getOfficerRankDef(b.officerRank).order - getOfficerRankDef(a.officerRank).order;
-      if (rDiff !== 0) return rDiff;
       const pDiff = Number(Boolean(b.isProtagonist)) - Number(Boolean(a.isProtagonist));
       if (pDiff !== 0) return pDiff;
-      const tDiff = (classRegistry.get(b.classId)?.tier ?? 1) - (classRegistry.get(a.classId)?.tier ?? 1);
+      const tDiff =
+        (classRegistry.get(b.classId)?.tier ?? 1) - (classRegistry.get(a.classId)?.tier ?? 1);
       if (tDiff !== 0) return tDiff;
       return b.level - a.level;
     });
 
-  const assignments: Record<string, { weaponUid: string | null; accessoryUid: string | null }> = {};
+  // Track currently occupied slots (preserving all existing gear on units)
+  const slotFilled: Record<string, { weapon: boolean; accessory: boolean }> = {};
   for (const u of orderedUnits) {
-    let bestWeaponIdx = -1;
-    let bestWeaponScore = -1;
-    freeWeapons.forEach((item, idx) => {
-      const sc = scoreEquipmentForUnit(u, item.def);
-      if (sc > bestWeaponScore) {
-        bestWeaponScore = sc;
-        bestWeaponIdx = idx;
-      }
-    });
-    const pickedWeapon = bestWeaponIdx >= 0 ? freeWeapons.splice(bestWeaponIdx, 1)[0].uid : null;
-
-    let bestAccIdx = -1;
-    let bestAccScore = -1;
-    freeAccessories.forEach((item, idx) => {
-      const sc = scoreEquipmentForUnit(u, item.def);
-      if (sc > bestAccScore) {
-        bestAccScore = sc;
-        bestAccIdx = idx;
-      }
-    });
-    const pickedAcc = bestAccIdx >= 0 ? freeAccessories.splice(bestAccIdx, 1)[0].uid : null;
-
-    assignments[u.id] = { weaponUid: pickedWeapon, accessoryUid: pickedAcc };
+    slotFilled[u.id] = {
+      weapon: Boolean(u.weaponUid),
+      accessory: Boolean(u.accessoryUid),
+    };
   }
-  return assignments;
+
+  const assignments: Record<string, { weaponUid?: string; accessoryUid?: string }> = {};
+  let equippedCount = 0;
+  let unassignedCount = 0;
+
+  for (const item of unownedItems) {
+    const def = item.def;
+    // Resolve hidden first-priority role (universal 6-role items stay unassigned for player choice)
+    const primaryRole =
+      def.primaryRole ??
+      (def.roleAffinity && def.roleAffinity.length > 0 && def.roleAffinity.length < 6
+        ? def.roleAffinity[0]
+        : undefined);
+
+    if (!primaryRole) {
+      unassignedCount++;
+      continue;
+    }
+
+    const receiver = orderedUnits.find((u) => {
+      const cls = classRegistry.get(u.classId);
+      if (!cls || cls.role !== primaryRole) return false;
+      return def.slot === 'weapon' ? !slotFilled[u.id].weapon : !slotFilled[u.id].accessory;
+    });
+
+    if (!receiver) {
+      unassignedCount++;
+      continue;
+    }
+
+    if (!assignments[receiver.id]) assignments[receiver.id] = {};
+    if (def.slot === 'weapon') {
+      assignments[receiver.id].weaponUid = item.uid;
+      slotFilled[receiver.id].weapon = true;
+    } else {
+      assignments[receiver.id].accessoryUid = item.uid;
+      slotFilled[receiver.id].accessory = true;
+    }
+    equippedCount++;
+  }
+
+  return { assignments, equippedCount, unassignedCount };
 }
 
 export interface CharacterPreset {

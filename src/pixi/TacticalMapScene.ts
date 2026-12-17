@@ -35,6 +35,7 @@ export interface TacticalMapRenderProps {
   cameraFocusTarget: { x: number; y: number; seq: number } | null;
   onTileClick: (x: number, y: number) => void;
   onTileHover: (tile: { x: number; y: number } | null) => void;
+  onRightClick?: () => void;
   onCameraChange?: (vp: CameraViewportInfo) => void;
 }
 
@@ -66,6 +67,7 @@ function tileHash(x: number, y: number): number {
 
 interface TokenVisualEntry {
   container: Container;
+  faction: 'player' | 'enemy';
   visualX: number;
   visualY: number;
   targetX: number;
@@ -95,6 +97,7 @@ export class TacticalMapScene {
   private targetCamY: number | null = null;
   private lastMapId = '';
   private lastTileOwnerSig = '';
+  private lastTokensSig = '';
   private lastFocusSeq = -1;
 
   // Drag-to-pan state
@@ -134,6 +137,7 @@ export class TacticalMapScene {
     window.addEventListener('pointerup', this.onPointerUp);
     canvas.addEventListener('wheel', this.onWheel, { passive: false });
     canvas.addEventListener('pointerleave', this.onPointerLeave);
+    canvas.addEventListener('contextmenu', this.onContextMenu);
   }
 
   private detachPointerListeners(): void {
@@ -143,7 +147,14 @@ export class TacticalMapScene {
     window.removeEventListener('pointerup', this.onPointerUp);
     canvas.removeEventListener('wheel', this.onWheel);
     canvas.removeEventListener('pointerleave', this.onPointerLeave);
+    canvas.removeEventListener('contextmenu', this.onContextMenu);
   }
+
+  private onContextMenu = (e: MouseEvent) => {
+    if (this.destroyed || !this.props) return;
+    e.preventDefault();
+    this.props.onRightClick?.();
+  };
 
   private screenToTile(clientX: number, clientY: number): { x: number; y: number } | null {
     if (!this.props) return null;
@@ -358,11 +369,13 @@ export class TacticalMapScene {
       this.applyCamera();
     }
 
-    // Smooth squad token marching interpolation
-    const moveLerp = 1 - Math.exp(-dt * 0.018);
+    // Smooth squad token marching interpolation (slightly gentler for enemy squads so players clearly see their march!)
+    const playerMoveLerp = 1 - Math.exp(-dt * 0.015);
+    const enemyMoveLerp = 1 - Math.exp(-dt * 0.0085);
     for (const [sqId, entry] of this.activeTokenEntries) {
       const dx = entry.targetX - entry.visualX;
       const dy = entry.targetY - entry.visualY;
+      const moveLerp = entry.faction === 'enemy' ? enemyMoveLerp : playerMoveLerp;
       if (Math.abs(dx) > 0.4 || Math.abs(dy) > 0.4) {
         entry.visualX += dx * moveLerp;
         entry.visualY += dy * moveLerp;
@@ -399,6 +412,7 @@ export class TacticalMapScene {
 
     if (mapChanged) {
       this.lastMapId = props.map.id;
+      this.lastTokensSig = '';
       this.tokenPositions.clear();
       this.drawTerrain();
       void this.drawOptionalTerrainSprites();
@@ -421,7 +435,26 @@ export class TacticalMapScene {
     this.clampCamera();
     this.applyCamera();
     this.drawOverlays();
-    void this.drawSquadTokens();
+
+    // Only rebuild squad tokens when actual squad state changes (never on mouse hover or camera pan!)
+    const deployedPlayers = props.playerSquads.filter((s) =>
+      props.map.playerSquadsDeployed.includes(s.id)
+    );
+    const tokensSig = [
+      props.map.id,
+      props.map.phase,
+      props.selectedSquadId ?? '',
+      ...[...deployedPlayers, ...props.map.enemySquads].map((sq) => {
+        const hp = getSquadHpSummary(sq, props.allUnitsById, props.playerRelicIds);
+        const ldr = props.allUnitsById[sq.leaderUnitId];
+        return `${sq.id}:${sq.mapX},${sq.mapY}:${hp.aliveCount}/${hp.pct}:${sq.hasActed ? 1 : 0}:${ldr?.classId ?? ''}`;
+      }),
+    ].join('|');
+
+    if (mapChanged || tokensSig !== this.lastTokensSig) {
+      this.lastTokensSig = tokensSig;
+      void this.drawSquadTokens();
+    }
   }
 
   private drawTerrain(): void {
@@ -863,24 +896,26 @@ export class TacticalMapScene {
     const deployedPlayers = playerSquads.filter((s) => map.playerSquadsDeployed.includes(s.id));
     const allSquads = [...deployedPlayers, ...map.enemySquads];
 
-    const prepared: Array<{
-      sq: Squad;
-      hp: ReturnType<typeof getSquadHpSummary>;
-      tex: Awaited<ReturnType<typeof getClassPortraitTexture>>['texture'] | null;
-    }> = [];
+    const aliveSquadEntries = allSquads
+      .map((sq) => ({
+        sq,
+        hp: getSquadHpSummary(sq, allUnitsById, playerRelicIds),
+      }))
+      .filter((item) => item.hp.aliveCount > 0);
 
-    for (const sq of allSquads) {
-      const hp = getSquadHpSummary(sq, allUnitsById, playerRelicIds);
-      if (hp.aliveCount === 0) continue;
-      const leader =
-        allUnitsById[sq.leaderUnitId] ??
-        sq.unitIds.map((id) => allUnitsById[id]).find((u) => u && u.currentHp > 0);
-      const texResult = leader
-        ? await getClassPortraitTexture(leader.classId, 'idle', this.app, sq.faction)
-        : null;
-      if (this.destroyed || renderId !== this.renderTokenCounter) return;
-      prepared.push({ sq, hp, tex: texResult?.texture ?? null });
-    }
+    // Load all squad leader portrait textures IN PARALLEL (prevents sequential multi-second lag in Act 2+)
+    const prepared = await Promise.all(
+      aliveSquadEntries.map(async ({ sq, hp }) => {
+        const leader =
+          allUnitsById[sq.leaderUnitId] ??
+          sq.unitIds.map((id) => allUnitsById[id]).find((u) => u && u.currentHp > 0);
+        const texResult = leader
+          ? await getClassPortraitTexture(leader.classId, 'idle', this.app, sq.faction)
+          : null;
+        return { sq, hp, tex: texResult?.texture ?? null };
+      })
+    );
+    if (this.destroyed || renderId !== this.renderTokenCounter) return;
 
     this.tokenLayer.removeChildren().forEach((c) => c.destroy({ children: true }));
     this.activeTokenEntries.clear();
@@ -990,6 +1025,7 @@ export class TacticalMapScene {
       this.tokenLayer.addChild(container);
       this.activeTokenEntries.set(sq.id, {
         container,
+        faction: sq.faction,
         visualX: prev.x,
         visualY: prev.y,
         targetX,

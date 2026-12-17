@@ -273,10 +273,10 @@ export const BarracksModal: React.FC = () => {
               <button
                 onClick={() => autoEquipUnits()}
                 className="btn-gold px-3 py-1.5 rounded text-xs font-bold flex items-center gap-1 cursor-pointer"
-                title="按职业定位自动将库存中最佳武器与饰品分配给所有上阵战团成员"
+                title="仅将无主装备精准配给对应第一优先职业的空位（按主角→等级排序，已有装备不动，无法匹配的留待手动选配）"
               >
                 <Wand2 className="w-3.5 h-3.5" />
-                全军一键配装
+                精准配装（无主装备）
               </button>
             )}
 
@@ -957,7 +957,7 @@ export const BarracksModal: React.FC = () => {
                   className="btn-gold px-3.5 py-1.5 rounded text-xs font-bold flex items-center gap-1.5 cursor-pointer"
                 >
                   <Wand2 className="w-3.5 h-3.5" />
-                  全军一键智能配装（按定位择优分配）
+                  全军精准配装（仅配无主装备给第一优先职业空位）
                 </button>
               )}
             </div>

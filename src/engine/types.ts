@@ -276,8 +276,10 @@ export interface EquipmentDef {
   rarity: 'common' | 'rare' | 'legendary';
   description: string;
   price: number;
-  /** Preferred combat role affinity for Smart Auto-Equip scoring */
+  /** Preferred combat role affinity */
   roleAffinity?: UnitRole[];
+  /** Hidden first-priority role for precision Smart Auto-Equip (unowned gear only fills empty slots of this role) */
+  primaryRole?: UnitRole;
   statBonus?: Partial<BaseStats>;
   lifestealPct?: number;
   ignoreDefPct?: number;
