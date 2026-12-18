@@ -150,17 +150,22 @@ export function computeUnitStats(
     }
   }
 
-  // Personal Equipment (Weapon + Accessory)
+  // Personal Equipment (Weapon + Accessory, including Blacksmith +1..+5 Enhancement!)
   if (options?.equipmentByUid) {
     for (const uid of [unit.weaponUid, unit.accessoryUid]) {
       if (!uid) continue;
       const inst = options.equipmentByUid[uid];
       const def = inst ? equipmentRegistry.get(inst.defId) : undefined;
       if (!def?.statBonus) continue;
+      const enh = Math.max(0, Math.min(5, inst.enhanceLevel ?? 0));
       for (const key of Object.keys(def.statBonus) as Array<keyof BaseStats>) {
         const v = def.statBonus[key];
         if (typeof v === 'number') {
-          stats[key] += v;
+          if (enh > 0 && key !== 'ap' && key !== 'pp') {
+            stats[key] += Math.round(v * (1 + enh * 0.22)) + (v > 0 ? enh : 0);
+          } else {
+            stats[key] += v;
+          }
         }
       }
     }

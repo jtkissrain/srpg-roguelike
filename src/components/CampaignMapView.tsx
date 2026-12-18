@@ -15,6 +15,7 @@ import {
   Skull,
   Sparkles,
   Swords,
+  Trophy,
   Users,
   Volume2,
   VolumeX,
@@ -29,6 +30,7 @@ import {
 import { relicRegistry } from '../engine/registries';
 import { canPromoteUnit } from '../engine/rosterManager';
 import { getRankQuotaForChapter, OFFICER_RANKS } from '../data/ranks';
+import { ALL_FEATS, evaluateFeatProgress } from '../data/achievements';
 import { CHAPTER_STORY_SCRIPTS } from '../data/story/campaignStory';
 import { getPortraitDataUrlSync } from '../pixi/textureLoader';
 import { useGameStore } from '../store/gameStore';
@@ -63,6 +65,12 @@ const STEP_META: Record<
     bg: '#2c1d45',
     icon: <Sparkles className="w-5 h-5 text-[#c084fc]" />,
   },
+  event: {
+    badge: '战地奇遇',
+    color: '#7dd3fc',
+    bg: '#133148',
+    icon: <ScrollText className="w-5 h-5 text-[#38bdf8]" />,
+  },
   interlude_full: {
     badge: '决战总整备',
     color: '#fde68a',
@@ -85,6 +93,10 @@ export const CampaignMapView: React.FC = () => {
   const relicIds = useGameStore((s) => s.relicIds);
   const squads = useGameStore((s) => s.squads);
   const units = useGameStore((s) => s.units);
+  const equipmentInventory = useGameStore((s) => s.equipmentInventory);
+  const runStats = useGameStore((s) => s.runStats);
+  const claimedFeatIds = useGameStore((s) => s.claimedFeatIds);
+  const isEndlessMode = useGameStore((s) => s.isEndlessMode);
   const runSeed = useGameStore((s) => s.runSeed);
 
   const enterCurrentChapterStep = useGameStore((s) => s.enterCurrentChapterStep);
@@ -92,6 +104,7 @@ export const CampaignMapView: React.FC = () => {
   const setAudioConfig = useGameStore((s) => s.setAudioConfig);
   const setShowBarracks = useGameStore((s) => s.setShowBarracks);
   const setShowCodex = useGameStore((s) => s.setShowCodex);
+  const setShowFeats = useGameStore((s) => s.setShowFeats);
   const setShowStageEditor = useGameStore((s) => s.setShowStageEditor);
   const setShowSystemMenu = useGameStore((s) => s.setShowSystemMenu);
   const returnToTitle = useGameStore((s) => s.returnToTitle);
@@ -107,6 +120,19 @@ export const CampaignMapView: React.FC = () => {
     [...OFFICER_RANKS]
       .reverse()
       .find((r) => getRankQuotaForChapter(r.id, chapterCampaign.chapter) > 0) ?? OFFICER_RANKS[0];
+  const claimableFeats = ALL_FEATS.filter(
+    (f) =>
+      !claimedFeatIds.includes(f.id) &&
+      evaluateFeatProgress(f, {
+        act: chapterCampaign.chapter,
+        isEndlessMode,
+        units,
+        squads,
+        relicIds,
+        equipmentInventory,
+        runStats,
+      }).completed
+  ).length;
 
   return (
     <div className="h-full w-full flex flex-col bg-[#0c0a09]">
@@ -201,6 +227,16 @@ export const CampaignMapView: React.FC = () => {
             </button>
           )}
           <button
+            onClick={() => setShowFeats(true)}
+            className={`btn-iron px-2.5 py-2 rounded text-xs font-semibold flex items-center gap-1 cursor-pointer ${
+              claimableFeats > 0 ? 'border-[#fbbf24] text-[#fef08a]' : ''
+            }`}
+            title="查看军团战功并领取里程碑奖赏"
+          >
+            <Trophy className="w-3.5 h-3.5 text-[#fbbf24]" />
+            <span>战功{claimableFeats > 0 ? `(${claimableFeats})` : ''}</span>
+          </button>
+          <button
             onClick={() => setShowCodex(true)}
             className="btn-iron px-2.5 py-2 rounded text-xs font-semibold flex items-center gap-1 cursor-pointer"
           >
@@ -270,7 +306,7 @@ export const CampaignMapView: React.FC = () => {
                 CHAPTER MARCH TIMELINE · 固定剧情战线
               </div>
               <h2 className="text-lg font-bold text-[#f7ecd5]">
-                本章作战流程（2 随机小战 → 整备 → 精英战 → 祭坛 → 2 随机小战 → 总整备 → 大型剧情战）
+                本章作战流程（小战×2 → 整备 → 精英战 → 祭坛 → 奇遇 → 小战×2 → 总整备 → 大型剧情战）
               </h2>
             </div>
             <div className="text-xs text-[#cbbda4]">
@@ -279,8 +315,8 @@ export const CampaignMapView: React.FC = () => {
             </div>
           </div>
 
-          {/* 9 Connected Step Nodes */}
-          <div className="grid grid-cols-3 md:grid-cols-9 gap-2 relative">
+          {/* Connected Step Nodes */}
+          <div className="grid grid-cols-2 sm:grid-cols-5 lg:grid-cols-10 gap-2 relative">
             {chapterCampaign.steps.map((step, idx) => {
               const meta = STEP_META[step.type];
               const isCurr = idx === chapterCampaign.currentStepIndex && !step.cleared;

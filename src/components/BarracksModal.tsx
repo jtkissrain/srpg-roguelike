@@ -60,6 +60,7 @@ export const BarracksModal: React.FC = () => {
   const dismissReserveUnit = useGameStore((s) => s.dismissReserveUnit);
   const equipItem = useGameStore((s) => s.equipItem);
   const unequipItem = useGameStore((s) => s.unequipItem);
+  const enhanceEquipment = useGameStore((s) => s.enhanceEquipment);
   const autoEquipUnits = useGameStore((s) => s.autoEquipUnits);
   const setSquadDoctrine = useGameStore((s) => s.setSquadDoctrine);
   const upgradeSquadDoctrine = useGameStore((s) => s.upgradeSquadDoctrine);
@@ -968,14 +969,25 @@ export const BarracksModal: React.FC = () => {
               </div>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-                {armoryItems.map(({ inst, def, holder }) => (
+                {armoryItems.map(({ inst, def, holder }) => {
+                  const enhLv = inst.enhanceLevel ?? 0;
+                  const forgeCosts = [60, 100, 155, 220, 310];
+                  const nextCost = enhLv < 5 ? forgeCosts[enhLv] : null;
+                  return (
                   <div
                     key={inst.uid}
                     className="panel-stone rounded p-3 flex flex-col justify-between gap-2 border border-[#8e7447]/40"
                   >
                     <div>
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-bold text-sm text-[#f6ebd4]">{def.name}</span>
+                        <span className="font-bold text-sm text-[#f6ebd4]">
+                          {def.name}
+                          {enhLv > 0 && (
+                            <span className="ml-1.5 text-xs px-1.5 py-0.5 rounded bg-[#5c3d11] text-[#fef08a] border border-[#fbbf24]/60">
+                              +{enhLv}
+                            </span>
+                          )}
+                        </span>
                         <span
                           className={`text-[10px] px-2 py-0.5 rounded border font-semibold shrink-0 ${
                             RARITY_BADGE[def.rarity] ?? RARITY_BADGE.common
@@ -990,39 +1002,61 @@ export const BarracksModal: React.FC = () => {
                         </span>
                       </div>
                       <p className="text-xs text-[#cbbda4] mt-1">{def.description}</p>
+                      {enhLv > 0 && (
+                        <div className="text-[10px] text-[#fde047] mt-1">
+                          🔥 铁匠精炼 +{enhLv}：全部数值词条额外 +{enhLv * 22}%！
+                        </div>
+                      )}
                     </div>
 
-                    <div className="flex items-center gap-2 pt-2 border-t border-white/10">
-                      <span className="text-[11px] text-[#a8997e] shrink-0">
-                        {holder ? `已佩戴：${holder.unitName}` : '库存闲置'}
-                      </span>
-                      {!inBattle && (
-                        <select
-                          value={holder?.unitId ?? ''}
-                          onChange={(e) => {
-                            const targetUid = e.target.value;
-                            if (!targetUid) {
-                              if (holder) unequipItem(holder.unitId, def.slot);
-                            } else {
-                              equipItem(targetUid, inst.uid);
-                            }
-                          }}
-                          className="flex-1 min-w-0 bg-[#171310] border border-[#8e7447]/45 rounded px-2 py-1 text-[11px] text-[#f5ead4]"
+                    <div className="space-y-1.5 pt-2 border-t border-white/10">
+                      <div className="flex items-center gap-2">
+                        <span className="text-[11px] text-[#a8997e] shrink-0">
+                          {holder ? `已佩戴：${holder.unitName}` : '库存闲置'}
+                        </span>
+                        {!inBattle && (
+                          <select
+                            value={holder?.unitId ?? ''}
+                            onChange={(e) => {
+                              const targetUid = e.target.value;
+                              if (!targetUid) {
+                                if (holder) unequipItem(holder.unitId, def.slot);
+                              } else {
+                                equipItem(targetUid, inst.uid);
+                              }
+                            }}
+                            className="flex-1 min-w-0 bg-[#171310] border border-[#8e7447]/45 rounded px-2 py-1 text-[11px] text-[#f5ead4]"
+                          >
+                            <option value="">-- 卸下回库 --</option>
+                            {allUnitsSorted.map((u) => {
+                              const c = classRegistry.get(u.classId);
+                              return (
+                                <option key={u.id} value={u.id}>
+                                  {u.name}（{c?.name ?? ''} · Lv.{u.level}）
+                                </option>
+                              );
+                            })}
+                          </select>
+                        )}
+                      </div>
+                      {!inBattle && nextCost !== null && (
+                        <button
+                          disabled={gold < nextCost}
+                          onClick={() => enhanceEquipment(inst.uid)}
+                          className="btn-iron hover:border-[#fbbf24] w-full py-1 rounded text-[11px] font-semibold text-[#fde68a] cursor-pointer disabled:opacity-40"
                         >
-                          <option value="">-- 卸下回库 --</option>
-                          {allUnitsSorted.map((u) => {
-                            const c = classRegistry.get(u.classId);
-                            return (
-                              <option key={u.id} value={u.id}>
-                                {u.name}（{c?.name ?? ''} · Lv.{u.level}）
-                              </option>
-                            );
-                          })}
-                        </select>
+                          🔨 铁匠精炼强化至 +{enhLv + 1}（{nextCost} G）
+                        </button>
+                      )}
+                      {enhLv >= 5 && (
+                        <div className="text-center text-[10px] text-[#fde047] font-bold py-0.5">
+                          ★ 已达神兵满级精炼 +5
+                        </div>
                       )}
                     </div>
                   </div>
-                ))}
+                );
+                })}
               </div>
             )}
           </div>

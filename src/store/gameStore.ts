@@ -7,6 +7,7 @@ import { persist } from 'zustand/middleware';
 import type {
   BaseStats,
   BattleResult,
+  CampaignEventDef,
   ChapterCampaignState,
   ClassDef,
   CustomDifficultyConfig,
@@ -19,6 +20,7 @@ import type {
   OfficerRankId,
   ReinforcementWave,
   RelicDef,
+  RunStats,
   ShopOffer,
   SkillDef,
   Squad,
@@ -72,6 +74,8 @@ import {
   terrainRegistry,
 } from '../engine/registries';
 import { getOfficerRankDef } from '../data/ranks';
+import { pickCampaignEventForStep } from '../data/events';
+import { ALL_FEATS, createEmptyRunStats, evaluateFeatProgress } from '../data/achievements';
 import { computeUnitStats } from '../engine/statCalculator';
 import { SeededRNG } from '../engine/rng';
 import { soundEngine } from '../audio/soundEngine';
@@ -244,6 +248,7 @@ export type GameScreen =
   | 'camp'
   | 'merchant'
   | 'shrine'
+  | 'event'
   | 'victory_reward'
   | 'campaign_victory'
   | 'game_over';
@@ -306,13 +311,20 @@ interface GameState {
   // Node-specific States
   shopOffers: ShopOffer[];
   shrineRelicChoices: string[];
+  activeCampaignEvent: CampaignEventDef | null;
+  eventOutcomeText: string | null;
   victoryReward: VictoryReward | null;
+
+  // Run Milestones & Feats
+  runStats: RunStats;
+  claimedFeatIds: string[];
 
   // Story & UI Modals
   activeStoryDialog: StoryDialogSpec | null;
   pendingAfterStoryAction: PostStoryAction;
   showBarracks: boolean;
   showCodex: boolean;
+  showFeats: boolean;
   showSystemMenu: boolean;
   showStageEditor: boolean;
   exitedGame: boolean;
@@ -333,6 +345,7 @@ interface GameState {
   clearPhaseBanner: () => void;
   setShowBarracks: (open: boolean) => void;
   setShowCodex: (open: boolean) => void;
+  setShowFeats: (open: boolean) => void;
   setShowSystemMenu: (open: boolean) => void;
   setShowStageEditor: (open: boolean) => void;
   setInspectedUnitId: (unitId: string | null) => void;
@@ -366,6 +379,8 @@ interface GameState {
   leaveNonCombatNode: () => void;
   chooseShrineRelic: (relicId: string) => void;
   chooseShrineBlessingHeal: () => void;
+  resolveCampaignEventChoice: (choiceId: string) => void;
+  claimFeatReward: (featId: string) => void;
 
   // Squad & Roster Management (Three Kingdoms Officer Ranks + Gear + Doctrines)
   createNewSquad: (leaderUnitId?: string) => void;
@@ -378,6 +393,7 @@ interface GameState {
   dismissReserveUnit: (unitId: string, mode: 'gold' | 'xp') => void;
   equipItem: (unitId: string, equipUid: string) => void;
   unequipItem: (unitId: string, slot: EquipmentSlot) => void;
+  enhanceEquipment: (equipUid: string) => void;
   autoEquipUnits: (unitIds?: string[]) => void;
   setSquadDoctrine: (squadId: string, doctrineId: SquadDoctrineId) => void;
   upgradeSquadDoctrine: (squadId: string) => void;
@@ -642,11 +658,16 @@ export const useGameStore = create<GameState>()(
       cameraFocusTarget: null,
       shopOffers: [],
       shrineRelicChoices: [],
+      activeCampaignEvent: null,
+      eventOutcomeText: null,
       victoryReward: null,
+      runStats: createEmptyRunStats(),
+      claimedFeatIds: [],
       activeStoryDialog: null,
       pendingAfterStoryAction: 'none',
       showBarracks: false,
       showCodex: false,
+      showFeats: false,
       showSystemMenu: false,
       showStageEditor: false,
       exitedGame: false,
@@ -700,11 +721,16 @@ export const useGameStore = create<GameState>()(
           cameraFocusTarget: null,
           shopOffers: [],
           shrineRelicChoices: [],
+          activeCampaignEvent: null,
+          eventOutcomeText: null,
           victoryReward: null,
+          runStats: createEmptyRunStats(),
+          claimedFeatIds: [],
           activeStoryDialog: PROLOGUE_STORY,
           pendingAfterStoryAction: 'none',
           showBarracks: false,
           showCodex: false,
+          showFeats: false,
           showSystemMenu: false,
           showStageEditor: false,
           exitedGame: false,
@@ -809,6 +835,7 @@ export const useGameStore = create<GameState>()(
       clearPhaseBanner: () => set({ phaseBanner: null }),
       setShowBarracks: (open) => set({ showBarracks: open }),
       setShowCodex: (open) => set({ showCodex: open }),
+      setShowFeats: (open) => set({ showFeats: open }),
       setShowSystemMenu: (open) => set({ showSystemMenu: open }),
       setShowStageEditor: (open) => set({ showStageEditor: open }),
       setInspectedUnitId: (unitId) => set({ inspectedUnitId: unitId }),
@@ -1159,6 +1186,17 @@ export const useGameStore = create<GameState>()(
           return;
         }
 
+        if (step.type === 'event') {
+          const evt = pickCampaignEventForStep(st.act, step.seed);
+          set({
+            screen: 'event',
+            activeStepIndex: idx,
+            activeCampaignEvent: evt,
+            eventOutcomeText: null,
+          });
+          return;
+        }
+
         if (step.type === 'story_battle') {
           const preDialog = CHAPTER_STORY_SCRIPTS[st.act]?.preStoryBattle;
           if (preDialog) {
@@ -1326,6 +1364,244 @@ export const useGameStore = create<GameState>()(
           toastMessage: '英灵赐福：全军回复满血并获得 +115 经验值！',
         });
         get().leaveNonCombatNode();
+      },
+
+      resolveCampaignEventChoice: (choiceId) => {
+        const st = get();
+        const evt = st.activeCampaignEvent;
+        if (!evt || st.eventOutcomeText) return;
+        const choice = evt.choices.find((c) => c.id === choiceId);
+        if (!choice) return;
+        const cost = choice.costGold ?? 0;
+        if (cost > 0 && st.gold < cost) {
+          set({ toastMessage: `此选项需要 ${cost} 金币，当前军费不足。` });
+          return;
+        }
+
+        const rng = new SeededRNG(st.runSeed + st.act * 919 + (st.activeStepIndex ?? 0) * 73 + choiceId.length * 19);
+        let nextGold = st.gold - cost;
+        const nextUnits: Record<string, UnitInstance> = { ...st.units };
+        let nextSquads = [...st.squads];
+        const nextRelics = [...st.relicIds];
+        const nextEq = { ...st.equipmentInventory };
+        const newlyReady: string[] = [];
+        let outcome = '';
+        let forgedDelta = 0;
+        let maxForgeNow = st.runStats.maxForgeLevel;
+
+        const pickEquipmentByRarity = (hint?: 'common' | 'rare' | 'legendary') => {
+          const all = equipmentRegistry.getAll();
+          const filtered = hint ? all.filter((e) => e.rarity === hint) : all;
+          return rng.pick(filtered.length > 0 ? filtered : all);
+        };
+
+        const pickRelicByRarity = (hint?: 'common' | 'rare' | 'legendary') => {
+          const unowned = relicRegistry.getAll().filter((r) => !nextRelics.includes(r.id));
+          if (unowned.length === 0) return null;
+          const pref = hint ? unowned.filter((r) => r.rarity === hint || (hint === 'rare' && r.rarity === 'legendary')) : unowned;
+          return rng.pick(pref.length > 0 ? pref : unowned);
+        };
+
+        switch (choice.effectKind) {
+          case 'gain_gold': {
+            const gain = choice.value ?? 100;
+            nextGold += gain;
+            outcome = `奇遇收获：军库入账 +${gain} 金币！`;
+            break;
+          }
+          case 'gain_xp': {
+            const xp = choice.value ?? 140;
+            for (const uid of Object.keys(nextUnits)) {
+              const res = awardUnitXp(nextUnits[uid], xp, nextRelics, nextEq);
+              nextUnits[uid] = res.unit;
+              if (res.readyToPromote) newlyReady.push(uid);
+            }
+            outcome = `奇遇演练完成：全军所有成员获得 +${xp} 实战经验值！`;
+            break;
+          }
+          case 'heal_all': {
+            const xp = choice.value ?? 80;
+            for (const uid of Object.keys(nextUnits)) {
+              const res = awardUnitXp(nextUnits[uid], xp, nextRelics, nextEq);
+              nextUnits[uid] = { ...res.unit, currentHp: res.unit.maxHp };
+              if (res.readyToPromote) newlyReady.push(uid);
+            }
+            outcome = `全军在奇遇中得到充分休整：生命值完全恢复，且全员获得 +${xp} 经验！`;
+            break;
+          }
+          case 'gain_random_relic': {
+            const r = pickRelicByRarity(choice.rarityHint);
+            if (r) {
+              nextRelics.push(r.id);
+              outcome = `奇遇赐福：获得遗物【${r.name}】（${r.description}）！`;
+            } else {
+              nextGold += 150;
+              outcome = '你已集齐全部遗物，古老宝匣化为 +150 金币军费！';
+            }
+            break;
+          }
+          case 'gain_random_equipment': {
+            const def = pickEquipmentByRarity(choice.rarityHint);
+            const inst = makeEquipmentInstance(def.id);
+            nextEq[inst.uid] = inst;
+            outcome = `奇遇缴获：获得个人军械【${def.name}】（${def.description}）！已入库军械库。`;
+            break;
+          }
+          case 'forge_best_equipment': {
+            const addLv = choice.value ?? 1;
+            const rarityRank = { legendary: 3, rare: 2, common: 1 };
+            const candidates = Object.values(nextEq)
+              .filter((e) => (e.enhanceLevel ?? 0) < 5)
+              .sort((a, b) => {
+                const da = equipmentRegistry.get(a.defId);
+                const db = equipmentRegistry.get(b.defId);
+                return (rarityRank[db?.rarity ?? 'common'] - rarityRank[da?.rarity ?? 'common']) || ((b.enhanceLevel ?? 0) - (a.enhanceLevel ?? 0));
+              });
+            if (candidates.length > 0) {
+              const target = candidates[0];
+              const nextLv = Math.min(5, (target.enhanceLevel ?? 0) + addLv);
+              nextEq[target.uid] = { ...target, enhanceLevel: nextLv };
+              forgedDelta += 1;
+              maxForgeNow = Math.max(maxForgeNow, nextLv);
+              const def = equipmentRegistry.get(target.defId);
+              outcome = `熔炉淬火成功！【${def?.name ?? '军械'}】精炼提升至 +${nextLv}，属性大幅飞跃！`;
+            } else {
+              const def = pickEquipmentByRarity('rare');
+              const inst = makeEquipmentInstance(def.id);
+              nextEq[inst.uid] = inst;
+              outcome = `炉火重铸出全新稀有军械【${def.name}】！`;
+            }
+            break;
+          }
+          case 'upgrade_random_doctrine': {
+            const upgradable = nextSquads.filter((sq) => (sq.doctrineLevel ?? 1) < 3);
+            if (upgradable.length > 0) {
+              const targetSq = upgradable[0];
+              const nextLv = ((targetSq.doctrineLevel ?? 1) + 1) as 2 | 3;
+              const doc = doctrineRegistry.get(targetSq.doctrineId ?? 'turtle_phalanx');
+              nextSquads = nextSquads.map((sq) =>
+                sq.id === targetSq.id ? { ...sq, doctrineLevel: nextLv } : sq
+              );
+              outcome = `阵法悟道！【${targetSq.name}】的【${doc?.name ?? '战团阵法'}】免费晋升至 Lv.${nextLv}！`;
+            } else {
+              nextGold += 150;
+              outcome = '全军阵法均已炉火纯青，改获军团赏金 +150 金币！';
+            }
+            break;
+          }
+          case 'recruit_veteran': {
+            const playable = classRegistry.getAll().filter((c) => !c.enemyOnly);
+            const targetTier: 1 | 2 | 3 = st.act >= 8 ? 3 : st.act >= 4 ? 2 : 1;
+            const pool = playable.filter((c) => c.tier === targetTier);
+            const cls = rng.pick(pool.length > 0 ? pool : playable);
+            const startLv =
+              targetTier === 3 ? Math.min(30, 3 + (st.act - 8) * 5) : targetTier === 2 ? Math.min(30, 3 + (st.act - 4) * 7) : Math.min(18, 2 + (st.act - 1) * 6);
+            const vet = createUnitInstance(cls.id, startLv, {
+              faction: 'player',
+              seedIndex: rng.int(1, 500),
+            });
+            nextUnits[vet.id] = vet;
+            outcome = `猛将投效！【${cls.tier}阶 · ${cls.name}】${vet.name}（Lv.${vet.level}）已加入我军预备营！`;
+            break;
+          }
+          case 'gamble_treasure': {
+            if (rng.chance(65)) {
+              if (rng.chance(50)) {
+                const def = pickEquipmentByRarity('legendary');
+                const inst = makeEquipmentInstance(def.id);
+                nextEq[inst.uid] = inst;
+                outcome = `大获全胜！圣印掷出，你赢下了传说军械【${def.name}】！`;
+              } else {
+                const r = pickRelicByRarity('legendary');
+                if (r) {
+                  nextRelics.push(r.id);
+                  outcome = `大获全胜！独眼旅人愿赌服输，献上圣物【${r.name}】！`;
+                } else {
+                  nextGold += 180;
+                  outcome = '大获全胜！赢得彩金 +180 金币！';
+                }
+              }
+            } else {
+              for (const uid of Object.keys(nextUnits)) {
+                const res = awardUnitXp(nextUnits[uid], 110, nextRelics, nextEq);
+                nextUnits[uid] = res.unit;
+                if (res.readyToPromote) newlyReady.push(uid);
+              }
+              outcome = '差之毫厘惜败一局，旅人笑着赠你一卷兵法心得：全军获得 +110 经验值！';
+            }
+            break;
+          }
+        }
+
+        soundEngine.playSfx('victory');
+        set({
+          gold: nextGold,
+          units: nextUnits,
+          squads: nextSquads,
+          relicIds: nextRelics,
+          equipmentInventory: nextEq,
+          pendingPromotionUnitIds: mergePromotionQueue(st.pendingPromotionUnitIds, newlyReady),
+          eventOutcomeText: outcome,
+          runStats: {
+            ...st.runStats,
+            eventsResolved: st.runStats.eventsResolved + 1,
+            equipmentForged: st.runStats.equipmentForged + forgedDelta,
+            maxForgeLevel: maxForgeNow,
+          },
+          toastMessage: outcome,
+        });
+      },
+
+      claimFeatReward: (featId) => {
+        const st = get();
+        if (st.claimedFeatIds.includes(featId)) return;
+        const feat = ALL_FEATS.find((f) => f.id === featId);
+        if (!feat) return;
+        const prog = evaluateFeatProgress(feat, {
+          act: st.act,
+          isEndlessMode: st.isEndlessMode,
+          units: st.units,
+          squads: st.squads,
+          relicIds: st.relicIds,
+          equipmentInventory: st.equipmentInventory,
+          runStats: st.runStats,
+        });
+        if (!prog.completed) return;
+
+        const nextUnits = { ...st.units };
+        const newlyReady: string[] = [];
+        if (feat.rewardXp && feat.rewardXp > 0) {
+          for (const uid of Object.keys(nextUnits)) {
+            const res = awardUnitXp(nextUnits[uid], feat.rewardXp, st.relicIds, st.equipmentInventory);
+            nextUnits[uid] = res.unit;
+            if (res.readyToPromote) newlyReady.push(uid);
+          }
+        }
+
+        const nextEq = { ...st.equipmentInventory };
+        let gearMsg = '';
+        if (feat.rewardEquipmentRarity) {
+          const pool = equipmentRegistry
+            .getAll()
+            .filter((e) => e.rarity === feat.rewardEquipmentRarity);
+          const rng = new SeededRNG(st.runSeed + featId.length * 131 + st.claimedFeatIds.length * 37);
+          const def = rng.pick(pool.length > 0 ? pool : equipmentRegistry.getAll());
+          const inst = makeEquipmentInstance(def.id);
+          nextEq[inst.uid] = inst;
+          gearMsg = `、军械【${def.name}】`;
+        }
+
+        soundEngine.playSfx('victory');
+        set({
+          gold: st.gold + feat.rewardGold,
+          units: nextUnits,
+          equipmentInventory: nextEq,
+          claimedFeatIds: [...st.claimedFeatIds, featId],
+          pendingPromotionUnitIds: mergePromotionQueue(st.pendingPromotionUnitIds, newlyReady),
+          toastMessage: `已领取战功【${feat.title}】奖赏：+${feat.rewardGold} G${
+            feat.rewardXp ? `、全军 +${feat.rewardXp} XP` : ''
+          }${gearMsg}！`,
+        });
       },
 
       leaveNonCombatNode: () => {
@@ -1757,6 +2033,55 @@ export const useGameStore = create<GameState>()(
             },
           },
           toastMessage: `${u.name} 已卸下${slot === 'weapon' ? '武器' : '饰品'}。`,
+        });
+      },
+
+      enhanceEquipment: (equipUid) => {
+        const st = get();
+        const inst = st.equipmentInventory[equipUid];
+        if (!inst) return;
+        const def = equipmentRegistry.get(inst.defId);
+        if (!def) return;
+        const currLv = inst.enhanceLevel ?? 0;
+        if (currLv >= 5) {
+          set({ toastMessage: `【${def.name}】已达最高精炼等级 +5！` });
+          return;
+        }
+        const forgeCosts = [60, 100, 155, 220, 310];
+        const cost = forgeCosts[currLv] ?? 200;
+        if (st.gold < cost) {
+          set({ toastMessage: `锻造精炼至 +${currLv + 1} 需要 ${cost} 金币，当前军费不足。` });
+          return;
+        }
+        const nextLv = currLv + 1;
+        const nextEq: Record<string, EquipmentInstance> = {
+          ...st.equipmentInventory,
+          [equipUid]: { ...inst, enhanceLevel: nextLv },
+        };
+        // Recompute holder maxHp if equipped
+        const nextUnits: Record<string, UnitInstance> = { ...st.units };
+        for (const [uid, u] of Object.entries(nextUnits)) {
+          if (u.weaponUid === equipUid || u.accessoryUid === equipUid) {
+            const stats = computeUnitStats(u, st.relicIds, undefined, { equipmentByUid: nextEq });
+            const hpDiff = Math.max(0, stats.maxHp - u.maxHp);
+            nextUnits[uid] = {
+              ...u,
+              maxHp: stats.maxHp,
+              currentHp: Math.min(stats.maxHp, u.currentHp + hpDiff),
+            };
+          }
+        }
+        soundEngine.playSfx('promote');
+        set({
+          gold: st.gold - cost,
+          equipmentInventory: nextEq,
+          units: nextUnits,
+          runStats: {
+            ...st.runStats,
+            equipmentForged: st.runStats.equipmentForged + 1,
+            maxForgeLevel: Math.max(st.runStats.maxForgeLevel, nextLv),
+          },
+          toastMessage: `铁匠锻造成功！【${def.name}】已精炼至 +${nextLv}（属性 +${nextLv * 22}%）！`,
         });
       },
 
@@ -2208,6 +2533,11 @@ export const useGameStore = create<GameState>()(
           squads: nextSquads,
           selectedSquadId: keepSelected ? squad.id : null,
           pendingMoveUndo: null,
+          runStats: {
+            ...st.runStats,
+            chestsOpened: st.runStats.chestsOpened + (feat.type === 'treasure_chest' ? 1 : 0),
+            barracksDestroyed: st.runStats.barracksDestroyed + (feat.type === 'enemy_barracks' ? 1 : 0),
+          },
           tacticalMap: {
             ...st.tacticalMap,
             features: nextFeatures,
@@ -2264,6 +2594,10 @@ export const useGameStore = create<GameState>()(
         };
 
         soundEngine.playSfx('heavy_impact');
+        const nextStatsAfterBallista: RunStats = {
+          ...st.runStats,
+          ballistaKills: st.runStats.ballistaKills + killed,
+        };
         const postAllUnits = { ...st.units, ...nextEnemyUnits };
         const status = checkTacticalVictory(nextMap, nextSquads, postAllUnits);
         if (status === 'victory') {
@@ -2271,6 +2605,7 @@ export const useGameStore = create<GameState>()(
             squads: nextSquads,
             tacticalMap: nextMap,
             selectedSquadId: null,
+            runStats: nextStatsAfterBallista,
           });
           completeTacticalVictory(get, set);
           return;
@@ -2281,6 +2616,7 @@ export const useGameStore = create<GameState>()(
           tacticalMap: nextMap,
           selectedSquadId: null,
           pendingMoveUndo: null,
+          runStats: nextStatsAfterBallista,
           toastMessage: logMsg,
         });
       },
@@ -2381,6 +2717,15 @@ export const useGameStore = create<GameState>()(
           battleLog: [...st.tacticalMap.battleLog.slice(-18), logMsg],
         };
 
+        const playerDealtThisClash =
+          st.squads.some((s) => s.id === result.attackerSquadId)
+            ? result.attackerTotalDamage
+            : result.defenderTotalDamage;
+        const nextRunStats: RunStats = {
+          ...st.runStats,
+          maxSingleBattleDmg: Math.max(st.runStats.maxSingleBattleDmg, playerDealtThisClash),
+        };
+
         const allUnits = { ...nextPlayerUnits, ...nextEnemyUnits };
         const status = checkTacticalVictory(nextMap, nextSquads, allUnits);
 
@@ -2392,6 +2737,7 @@ export const useGameStore = create<GameState>()(
             activeBattleResult: null,
             pendingEnemyTurn: null,
             pendingPromotionUnitIds: mergedPromo,
+            runStats: nextRunStats,
           });
           completeTacticalVictory(get, set);
           return;
@@ -2405,6 +2751,7 @@ export const useGameStore = create<GameState>()(
             activeBattleResult: null,
             pendingEnemyTurn: null,
             hasActiveRun: false,
+            runStats: nextRunStats,
             screen: 'game_over',
           });
           return;
@@ -2418,6 +2765,7 @@ export const useGameStore = create<GameState>()(
           activeBattleResult: null,
           selectedSquadId: null,
           pendingPromotionUnitIds: mergedPromo,
+          runStats: nextRunStats,
         });
 
         if (pending && pending.remainingEnemyIds.length > 0) {
@@ -2579,13 +2927,15 @@ export const useGameStore = create<GameState>()(
       exportSaveJson: () => {
         const st = get();
         const payload = {
-          version: 4,
+          version: 5,
           runSeed: st.runSeed,
           act: st.act,
           isEndlessMode: st.isEndlessMode,
           gold: st.gold,
           relicIds: st.relicIds,
           equipmentInventory: st.equipmentInventory,
+          runStats: st.runStats,
+          claimedFeatIds: st.claimedFeatIds,
           protagonistJoinStep: st.protagonistJoinStep ?? 0,
           units: st.units,
           squads: st.squads,
@@ -2607,6 +2957,8 @@ export const useGameStore = create<GameState>()(
             gold: data.gold ?? 130,
             relicIds: data.relicIds ?? [],
             equipmentInventory: data.equipmentInventory ?? {},
+            runStats: data.runStats ?? createEmptyRunStats(),
+            claimedFeatIds: Array.isArray(data.claimedFeatIds) ? data.claimedFeatIds : [],
             protagonistJoinStep: data.protagonistJoinStep ?? 4,
             units: data.units,
             squads: syncSquadAutoNames(data.squads, data.units),
@@ -2638,6 +2990,8 @@ export const useGameStore = create<GameState>()(
         relicIds: state.relicIds,
         equipmentInventory: state.equipmentInventory,
         pendingPromotionUnitIds: state.pendingPromotionUnitIds,
+        runStats: state.runStats,
+        claimedFeatIds: state.claimedFeatIds,
         protagonistJoinStep: state.protagonistJoinStep,
         units: state.units,
         squads: state.squads,
@@ -2659,6 +3013,12 @@ export const useGameStore = create<GameState>()(
           }
           if (!Array.isArray(state.pendingPromotionUnitIds)) {
             state.pendingPromotionUnitIds = [];
+          }
+          if (!state.runStats) {
+            state.runStats = createEmptyRunStats();
+          }
+          if (!Array.isArray(state.claimedFeatIds)) {
+            state.claimedFeatIds = [];
           }
           if (typeof state.isEndlessMode !== 'boolean') {
             state.isEndlessMode = (state.act ?? 1) > TOTAL_CAMPAIGN_ACTS;
@@ -2864,6 +3224,7 @@ function completeTacticalVictory(
     gold: st.gold + reward.gold,
     protagonistJoinStep: nextJoinStep,
     victoryReward: reward,
+    runStats: { ...st.runStats, battlesWon: st.runStats.battlesWon + 1 },
     pendingPromotionUnitIds: mergePromotionQueue(st.pendingPromotionUnitIds, newlyReady),
     screen: 'victory_reward',
   });

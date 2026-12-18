@@ -33,7 +33,6 @@ import {
   relicRegistry,
 } from './registries';
 import { createUnitInstance, getSquadHpSummary } from './rosterManager';
-import { getClassMaxLevel } from './statCalculator';
 import { SeededRNG } from './rng';
 
 export interface DifficultyConfig {
@@ -87,17 +86,18 @@ export function createDefaultCustomDifficultyConfig(): CustomDifficultyConfig {
     enabled: false,
     xpMult: 1.0,
     goldMult: 1.0,
+    globalEnemyHpMult: 1.0,
     enemyCarryoverFactor: 1.0,
     postBattleHealOverride: null,
     endlessStatGrowthPerAct: 0.12,
     endlessLevelStepPerAct: 6,
     chapters: {
-      1: { statMult: 0.98, levelOffset: 0, squadCountDelta: 0, maxSquadSize: 4 },
-      2: { statMult: 1.12, levelOffset: 0, squadCountDelta: 0, maxSquadSize: 4 },
-      3: { statMult: 1.16, levelOffset: 0, squadCountDelta: 0, maxSquadSize: 5 },
-      4: { statMult: 1.2, levelOffset: 0, squadCountDelta: 0, maxSquadSize: 6 },
-      5: { statMult: 1.24, levelOffset: 0, squadCountDelta: 0, maxSquadSize: 6 },
-      6: { statMult: 1.28, levelOffset: 0, squadCountDelta: 0, maxSquadSize: 7 },
+      1: { statMult: 0.98, hpMult: 1.0, levelOffset: 0, squadCountDelta: 0, maxSquadSize: 4 },
+      2: { statMult: 1.16, hpMult: 1.0, levelOffset: 0, squadCountDelta: 0, maxSquadSize: 4 },
+      3: { statMult: 1.22, hpMult: 1.0, levelOffset: 0, squadCountDelta: 0, maxSquadSize: 5 },
+      4: { statMult: 1.28, hpMult: 1.0, levelOffset: 0, squadCountDelta: 0, maxSquadSize: 6 },
+      5: { statMult: 1.36, hpMult: 1.0, levelOffset: 0, squadCountDelta: 0, maxSquadSize: 6 },
+      6: { statMult: 1.42, hpMult: 1.0, levelOffset: 0, squadCountDelta: 0, maxSquadSize: 7 },
     },
   };
 }
@@ -294,6 +294,16 @@ export function generateChapterCampaign(
       id: `ch${chapter}_s5`,
       index: 5,
       chapter,
+      type: 'event',
+      title: '战地奇遇 · 命运抉择',
+      subtitle: '行军途中遭遇暗黑中世纪随机事件，抉择奇遇机缘与丰厚军备',
+      cleared: false,
+      seed: rng.int(10000, 999999),
+    },
+    {
+      id: `ch${chapter}_s6`,
+      index: 6,
+      chapter,
       type: 'skirmish',
       title: `侧翼扫荡 · ${MAP_ARCHETYPE_LABELS[arch3]}`,
       subtitle: '中型战场（16×12）· 剪除敌军外围羽翼',
@@ -302,8 +312,8 @@ export function generateChapterCampaign(
       archetype: arch3,
     },
     {
-      id: `ch${chapter}_s6`,
-      index: 6,
+      id: `ch${chapter}_s7`,
+      index: 7,
       chapter,
       type: 'skirmish',
       title: `前线突破 · ${MAP_ARCHETYPE_LABELS[arch4]}`,
@@ -313,8 +323,8 @@ export function generateChapterCampaign(
       archetype: arch4,
     },
     {
-      id: `ch${chapter}_s7`,
-      index: 7,
+      id: `ch${chapter}_s8`,
+      index: 8,
       chapter,
       type: 'interlude_full',
       title: '决战前总整备（营地 + 黑市）',
@@ -323,8 +333,8 @@ export function generateChapterCampaign(
       seed: rng.int(10000, 999999),
     },
     {
-      id: `ch${chapter}_s8`,
-      index: 8,
+      id: `ch${chapter}_s9`,
+      index: 9,
       chapter,
       type: 'story_battle',
       title: storyStage?.title ?? `第 ${chapter} 章决战`,
@@ -415,19 +425,28 @@ function applyDifficultyScalingToEnemyUnit(
   }
 
   const mult = cfg.enemyStatMult * chapterFactor;
+  const chHpMult = custom && custom.chapters[chKey]?.hpMult ? custom.chapters[chKey].hpMult! : 1.0;
+  const globalHpMult = custom?.globalEnemyHpMult ? custom.globalEnemyHpMult : 1.0;
+  const totalHpMult = Math.max(0.25, Math.min(100, chHpMult * globalHpMult));
+
   const lvlBonus = Math.max(0, unit.level - 1);
   const tierScale = cls.tier === 1 ? 1.0 : cls.tier === 2 ? 0.68 : 0.56;
   const curAtk = cls.baseStats.atk + cls.growth.atk * tierScale * lvlBonus;
   const curMag = cls.baseStats.mag + cls.growth.mag * tierScale * lvlBonus;
   const curDef = cls.baseStats.def + cls.growth.def * tierScale * lvlBonus;
   const curRes = cls.baseStats.res + cls.growth.res * tierScale * lvlBonus;
+  const curSpd = cls.baseStats.spd + cls.growth.spd * tierScale * lvlBonus;
 
-  const hpDelta = Math.round((unit.maxHp + carryHp) * (mult - 1)) + carryHp;
+  const baseHpWithCarry = unit.maxHp + carryHp;
+  const targetHp = Math.max(25, Math.round(baseHpWithCarry * mult * totalHpMult));
+  const hpDelta = targetHp - unit.maxHp;
   const atkDelta = Math.round((curAtk + carryAtk) * (mult - 1)) + carryAtk;
   const magDelta = Math.round((curMag + carryMag) * (mult - 1)) + carryMag;
-  const defDelta = Math.round((curDef + carryDef) * (mult - 1) * 0.68) + carryDef;
-  const resDelta = Math.round((curRes + carryRes) * (mult - 1) * 0.68) + carryRes;
-  const spdDelta = carrySpd;
+  const defDelta = Math.round((curDef + carryDef) * (mult - 1) * 0.85) + carryDef;
+  const resDelta = Math.round((curRes + carryRes) * (mult - 1) * 0.85) + carryRes;
+  // Scale speed moderately when statMult > 1 so high-difficulty enemies can act instead of being wiped before moving!
+  const spdScaleDelta = mult > 1 ? Math.min(45, Math.round(curSpd * Math.min(1.5, (mult - 1) * 0.22))) : 0;
+  const spdDelta = carrySpd + spdScaleDelta;
 
   const nextMaxHp = Math.max(25, unit.maxHp + hpDelta);
   return {
@@ -463,10 +482,10 @@ function buildEnemySquadFromSpec(
   const unitIds: string[] = [];
 
   spec.units.forEach((uSpec, uIdx) => {
-    const maxL = getClassMaxLevel(uSpec.classId);
+    // Allow custom levelOffset / endless scaling to exceed normal tier level caps cleanly (e.g. Lv.15 + offset 20 = Lv.35!)
     const resolvedLv = Math.max(
       1,
-      Math.min(maxL, uSpec.level + cfg.levelOffset + customLvlOffset + endlessLvlAdd)
+      Math.min(250, uSpec.level + cfg.levelOffset + customLvlOffset + endlessLvlAdd)
     );
     const raw = createUnitInstance(uSpec.classId, resolvedLv, {
       id: `${idPrefix}_u${uIdx}`,
@@ -1080,8 +1099,8 @@ export function generateChapterBattle(
         : Math.min(38, 28 + Math.floor(step.index * 1.2))
       : Math.min(60, 4 + (chapter - 8) * (custom?.endlessLevelStepPerAct ?? 6) + Math.floor(step.index * 0.9));
 
-  const tierCap = maxTier === 1 ? 20 : maxTier === 2 ? 40 : 60;
-  const enemyLevel = Math.max(1, Math.min(tierCap, baseLevel + cfg.levelOffset + customLvlOffset));
+  // Allow custom levelOffset to freely exceed tier cap (e.g., base 15 + offset 20 = actual Lv.35!)
+  const enemyLevel = Math.max(1, Math.min(250, baseLevel + cfg.levelOffset + customLvlOffset));
 
   const allClasses = classRegistry.getAll();
   const buildPool = (roles: ClassDef['role'][]) => {

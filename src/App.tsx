@@ -7,12 +7,14 @@ import { TacticalView } from './components/TacticalView';
 import {
   CampView,
   EndScreenView,
+  EventView,
   MerchantView,
   ShrineView,
   VictoryRewardView,
 } from './components/NonCombatViews';
 import { BarracksModal } from './components/BarracksModal';
 import { CodexModal } from './components/CodexModal';
+import { FeatsModal } from './components/FeatsModal';
 import { UnitDetailModal } from './components/UnitDetailModal';
 import { SystemMenuModal } from './components/SystemMenuModal';
 import { LocalWorkshopModal } from './workshopBridge';
@@ -25,12 +27,14 @@ export const App: React.FC = () => {
   const closeStoryDialog = useGameStore((s) => s.closeStoryDialog);
   const showBarracks = useGameStore((s) => s.showBarracks);
   const showCodex = useGameStore((s) => s.showCodex);
+  const showFeats = useGameStore((s) => s.showFeats);
   const showSystemMenu = useGameStore((s) => s.showSystemMenu);
   const showStageEditor = useGameStore((s) => s.showStageEditor);
   const exitedGame = useGameStore((s) => s.exitedGame);
   const setShowSystemMenu = useGameStore((s) => s.setShowSystemMenu);
   const setShowBarracks = useGameStore((s) => s.setShowBarracks);
   const setShowCodex = useGameStore((s) => s.setShowCodex);
+  const setShowFeats = useGameStore((s) => s.setShowFeats);
   const setShowStageEditor = useGameStore((s) => s.setShowStageEditor);
   const reenterFromExit = useGameStore((s) => s.reenterFromExit);
   const inspectedUnitId = useGameStore((s) => s.inspectedUnitId);
@@ -88,6 +92,8 @@ export const App: React.FC = () => {
         setShowStageEditor(false);
       } else if (showCodex) {
         setShowCodex(false);
+      } else if (showFeats) {
+        setShowFeats(false);
       } else if (showBarracks) {
         setShowBarracks(false);
       } else if (showSystemMenu) {
@@ -106,6 +112,7 @@ export const App: React.FC = () => {
     activeStoryDialog,
     showStageEditor,
     showCodex,
+    showFeats,
     showBarracks,
     showSystemMenu,
     pendingMoveUndo,
@@ -114,6 +121,7 @@ export const App: React.FC = () => {
     closeStoryDialog,
     setShowStageEditor,
     setShowCodex,
+    setShowFeats,
     setShowBarracks,
     setShowSystemMenu,
     undoSelectedSquadMove,
@@ -137,6 +145,7 @@ export const App: React.FC = () => {
     (screen === 'camp' ||
       screen === 'merchant' ||
       screen === 'shrine' ||
+      screen === 'event' ||
       screen === 'victory_reward');
 
   if (exitedGame) {
@@ -173,6 +182,7 @@ export const App: React.FC = () => {
       {screen === 'camp' && <CampView />}
       {screen === 'merchant' && <MerchantView />}
       {screen === 'shrine' && <ShrineView />}
+      {screen === 'event' && <EventView />}
       {screen === 'victory_reward' && <VictoryRewardView />}
       {screen === 'campaign_victory' && <EndScreenView victory />}
       {screen === 'game_over' && <EndScreenView victory={false} />}
@@ -192,6 +202,7 @@ export const App: React.FC = () => {
       {activeStoryDialog && <StoryDialogModal />}
       {showBarracks && <BarracksModal />}
       {showCodex && <CodexModal />}
+      {showFeats && <FeatsModal />}
       {showSystemMenu && <SystemMenuModal />}
       {showStageEditor && LocalWorkshopModal && <LocalWorkshopModal />}
       {inspectedUnit && (

@@ -128,6 +128,8 @@ function buildSnapshot(
       if (mod.damageReductionPct) perks.damageReductionPct += mod.damageReductionPct;
       if (mod.counterDamagePct) perks.counterDamageBonusPct += mod.counterDamagePct;
       if (mod.lowHpDamagePct) perks.lowHpDamageBonusPct += mod.lowHpDamagePct;
+      if (mod.lifestealPct) perks.lifestealPct += mod.lifestealPct;
+      if (mod.ignoreDefPct) perks.ignoreDefPct += mod.ignoreDefPct;
     }
   }
 
@@ -289,6 +291,13 @@ export function simulateSquadBattle(input: SimulateBattleInput): BattleResult {
     playerDoc?.levels[Math.max(0, Math.min(2, (playerSquad.doctrineLevel ?? 1) - 1))];
   if (playerDocMod?.dotBonusPct) {
     playerRelicMech.dotDamageBonusPct += playerDocMod.dotBonusPct;
+  }
+  if (playerDocMod?.openingBurnEnemy) {
+    for (const u of units) {
+      if (u.faction === 'enemy' && u.alive) {
+        u.statuses.push({ id: 'burn', duration: 2 });
+      }
+    }
   }
 
   const ctx: ResolverContext = {

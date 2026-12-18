@@ -101,4 +101,52 @@ export const ALL_DOCTRINES: SquadDoctrineDef[] = [
       { summary: '反击/追击被动伤害 +58%，双防 +20%', counterDamagePct: 58, defResPct: 20 },
     ],
   },
+  {
+    id: 'flame_siege',
+    name: '烈火焚城阵',
+    englishName: 'Inferno Siege',
+    description: '攻城火攻之阵，开战即向敌全军施加灼烧并巨幅放大异常持续伤害。',
+    upgradeCosts: [95, 190],
+    levels: [
+      { summary: '开战敌全员灼烧，持续异常伤害 +30%，魔强 +10%', openingBurnEnemy: true, dotBonusPct: 30, magPct: 10 },
+      { summary: '开战敌全员灼烧，持续异常伤害 +55%，魔强 +18%', openingBurnEnemy: true, dotBonusPct: 55, magPct: 18 },
+      { summary: '开战敌全员灼烧，持续异常伤害 +85%，魔强 +26%', openingBurnEnemy: true, dotBonusPct: 85, magPct: 26 },
+    ],
+  },
+  {
+    id: 'thunder_cavalry',
+    name: '铁骑奔雷阵',
+    englishName: 'Thunder Cavalry',
+    description: '极致速度与奇袭穿透的冲锋重骑阵，抢占全场先手并以暴击一击破阵。',
+    upgradeCosts: [95, 190],
+    levels: [
+      { summary: '速度 +15%，暴击 +8%，大地图移动 +1', spdPct: 15, critBonus: 8, moveRangeBonus: 1 },
+      { summary: '速度 +24%，暴击 +14%，物攻 +10%，移动 +1', spdPct: 24, critBonus: 14, atkPct: 10, moveRangeBonus: 1 },
+      { summary: '速度 +34%，暴击 +20%，物攻 +18%，移动 +2', spdPct: 34, critBonus: 20, atkPct: 18, moveRangeBonus: 2 },
+    ],
+  },
+  {
+    id: 'blood_covenant',
+    name: '血誓吸魂阵',
+    englishName: 'Crimson Covenant',
+    description: '以战养战的狂战血阵，全队输出附带强力生命汲取，越打血量越健康。',
+    upgradeCosts: [95, 190],
+    levels: [
+      { summary: '全队 12% 生命汲取，物攻/魔强 +8%', lifestealPct: 0.12, atkPct: 8, magPct: 8 },
+      { summary: '全队 20% 生命汲取，物攻/魔强 +14%', lifestealPct: 0.2, atkPct: 14, magPct: 14 },
+      { summary: '全队 30% 生命汲取，物攻/魔强 +22%', lifestealPct: 0.3, atkPct: 22, magPct: 22 },
+    ],
+  },
+  {
+    id: 'apocalypse_judgment',
+    name: '天启裁决阵',
+    englishName: 'Apocalypse Judgment',
+    description: '专为击穿高防重甲与高倍率强敌打造的终极破甲阵法，全员无视高额防御！',
+    upgradeCosts: [100, 200],
+    levels: [
+      { summary: '全队无视 18% 防御/魔抗，双攻 +10%', ignoreDefPct: 0.18, atkPct: 10, magPct: 10 },
+      { summary: '全队无视 30% 防御/魔抗，双攻 +16%，暴击 +8%', ignoreDefPct: 0.3, atkPct: 16, magPct: 16, critBonus: 8 },
+      { summary: '全队无视 42% 防御/魔抗，双攻 +24%，暴击 +14%', ignoreDefPct: 0.42, atkPct: 24, magPct: 24, critBonus: 14 },
+    ],
+  },
 ];

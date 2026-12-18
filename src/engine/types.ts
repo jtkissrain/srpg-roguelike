@@ -291,6 +291,8 @@ export interface EquipmentDef {
 export interface EquipmentInstance {
   uid: string;
   defId: string;
+  /** Blacksmith enhancement level 0..5 (+22% stats per level) */
+  enhanceLevel?: number;
 }
 
 export type SquadDoctrineId =
@@ -301,7 +303,31 @@ export type SquadDoctrineId =
   | 'arcane_resonance'
   | 'gale_skirmish'
   | 'last_stand'
-  | 'iron_counter';
+  | 'iron_counter'
+  | 'flame_siege'
+  | 'thunder_cavalry'
+  | 'blood_covenant'
+  | 'apocalypse_judgment';
+
+export interface SquadDoctrineLevelMod {
+  summary: string;
+  defResPct?: number;
+  atkPct?: number;
+  magPct?: number;
+  spdPct?: number;
+  critBonus?: number;
+  evaBonus?: number;
+  damageReductionPct?: number;
+  roundEndHealPct?: number;
+  counterDamagePct?: number;
+  lowHpDamagePct?: number;
+  dotBonusPct?: number;
+  lifestealPct?: number;
+  ignoreDefPct?: number;
+  openingBurnEnemy?: boolean;
+  moveRangeBonus?: number;
+  rangedRangeBonus?: number;
+}
 
 export interface SquadDoctrineDef {
   id: SquadDoctrineId;
@@ -310,56 +336,7 @@ export interface SquadDoctrineDef {
   description: string;
   upgradeCosts: [number, number]; // Lv1->2, Lv2->3
   /** Multipliers/bonuses indexed by [Lv1, Lv2, Lv3] */
-  levels: [
-    {
-      summary: string;
-      defResPct?: number;
-      atkPct?: number;
-      magPct?: number;
-      spdPct?: number;
-      critBonus?: number;
-      evaBonus?: number;
-      damageReductionPct?: number;
-      roundEndHealPct?: number;
-      counterDamagePct?: number;
-      lowHpDamagePct?: number;
-      dotBonusPct?: number;
-      moveRangeBonus?: number;
-      rangedRangeBonus?: number;
-    },
-    {
-      summary: string;
-      defResPct?: number;
-      atkPct?: number;
-      magPct?: number;
-      spdPct?: number;
-      critBonus?: number;
-      evaBonus?: number;
-      damageReductionPct?: number;
-      roundEndHealPct?: number;
-      counterDamagePct?: number;
-      lowHpDamagePct?: number;
-      dotBonusPct?: number;
-      moveRangeBonus?: number;
-      rangedRangeBonus?: number;
-    },
-    {
-      summary: string;
-      defResPct?: number;
-      atkPct?: number;
-      magPct?: number;
-      spdPct?: number;
-      critBonus?: number;
-      evaBonus?: number;
-      damageReductionPct?: number;
-      roundEndHealPct?: number;
-      counterDamagePct?: number;
-      lowHpDamagePct?: number;
-      dotBonusPct?: number;
-      moveRangeBonus?: number;
-      rangedRangeBonus?: number;
-    }
-  ];
+  levels: [SquadDoctrineLevelMod, SquadDoctrineLevelMod, SquadDoctrineLevelMod];
 }
 
 export interface UnitInstance {
@@ -678,8 +655,9 @@ export interface MapFeature {
 }
 
 export interface ChapterDifficultyOverride {
-  statMult: number;
-  levelOffset: number;
+  statMult: number; // 0.5..100
+  hpMult?: number; // 1..100 dedicated enemy HP multiplier
+  levelOffset: number; // -20..+200 (breaks tier level cap!)
   squadCountDelta: number;
   maxSquadSize: number; // 3..9
 }
@@ -688,6 +666,7 @@ export interface CustomDifficultyConfig {
   enabled: boolean;
   xpMult: number;
   goldMult: number;
+  globalEnemyHpMult?: number; // 1..100 global enemy HP multiplier
   enemyCarryoverFactor: number; // 0..2, default 1.0
   postBattleHealOverride: number | null;
   endlessStatGrowthPerAct: number; // e.g. 0.12
@@ -782,8 +761,60 @@ export type ChapterStepType =
   | 'interlude_choice'
   | 'elite'
   | 'shrine'
+  | 'event'
   | 'interlude_full'
   | 'story_battle';
+
+export type CampaignEventEffectKind =
+  | 'gain_gold'
+  | 'gain_xp'
+  | 'heal_all'
+  | 'gain_random_relic'
+  | 'gain_random_equipment'
+  | 'forge_best_equipment'
+  | 'upgrade_random_doctrine'
+  | 'recruit_veteran'
+  | 'gamble_treasure';
+
+export interface CampaignEventChoice {
+  id: string;
+  label: string;
+  detail: string;
+  costGold?: number;
+  effectKind: CampaignEventEffectKind;
+  value?: number;
+  rarityHint?: 'common' | 'rare' | 'legendary';
+}
+
+export interface CampaignEventDef {
+  id: string;
+  title: string;
+  subtitle: string;
+  narrative: string;
+  minChapter?: number;
+  choices: CampaignEventChoice[];
+}
+
+export interface RunStats {
+  battlesWon: number;
+  barracksDestroyed: number;
+  chestsOpened: number;
+  ballistaKills: number;
+  eventsResolved: number;
+  equipmentForged: number;
+  maxForgeLevel: number;
+  maxSingleBattleDmg: number;
+}
+
+export interface FeatDef {
+  id: string;
+  title: string;
+  description: string;
+  category: 'combat' | 'army' | 'exploration' | 'endless';
+  rewardGold: number;
+  rewardXp?: number;
+  rewardEquipmentRarity?: 'rare' | 'legendary';
+}
 
 export interface ChapterStep {
   id: string;

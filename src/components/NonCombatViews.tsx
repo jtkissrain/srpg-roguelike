@@ -285,6 +285,84 @@ export const ShrineView: React.FC = () => {
   );
 };
 
+export const EventView: React.FC = () => {
+  const gold = useGameStore((s) => s.gold);
+  const activeCampaignEvent = useGameStore((s) => s.activeCampaignEvent);
+  const eventOutcomeText = useGameStore((s) => s.eventOutcomeText);
+  const resolveCampaignEventChoice = useGameStore((s) => s.resolveCampaignEventChoice);
+  const leaveNonCombatNode = useGameStore((s) => s.leaveNonCombatNode);
+
+  if (!activeCampaignEvent) return null;
+
+  return (
+    <div className="h-full w-full flex items-center justify-center p-6 bg-[#0a0908] overflow-y-auto">
+      <div className="panel-parchment rounded-lg p-8 w-[760px] max-w-[95vw]">
+        <div className="flex items-center justify-between border-b border-[#b99b63]/30 pb-4 mb-5">
+          <div>
+            <div className="text-xs uppercase tracking-[0.25em] text-[#fbbf24] font-display">
+              {activeCampaignEvent.subtitle}
+            </div>
+            <h2 className="text-3xl font-bold text-[#f6ebd4] mt-1">
+              {activeCampaignEvent.title}
+            </h2>
+          </div>
+          <div className="panel-stone px-4 py-2 rounded font-bold text-[#fbbf24] flex items-center gap-1.5 shrink-0">
+            <Coins className="w-4 h-4" />
+            <span>{gold} G</span>
+          </div>
+        </div>
+
+        <p className="text-sm text-[#e3d5bc] leading-relaxed bg-black/35 p-4 rounded border border-[#b99b63]/25 mb-6">
+          {activeCampaignEvent.narrative}
+        </p>
+
+        {eventOutcomeText ? (
+          <div className="space-y-5 text-center">
+            <div className="panel-stone rounded-lg p-5 border border-[#fbbf24]/65 text-base font-bold text-[#fef08a]">
+              ✨ {eventOutcomeText}
+            </div>
+            <button
+              onClick={leaveNonCombatNode}
+              className="btn-gold px-7 py-2.5 rounded text-sm font-bold inline-flex items-center gap-2 cursor-pointer"
+            >
+              <span>继续行军</span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {activeCampaignEvent.choices.map((ch) => {
+              const cost = ch.costGold ?? 0;
+              const affordable = gold >= cost;
+              return (
+                <button
+                  key={ch.id}
+                  disabled={!affordable}
+                  onClick={() => resolveCampaignEventChoice(ch.id)}
+                  className="w-full text-left panel-stone hover:border-[#fbbf24] disabled:opacity-45 rounded-lg p-4 transition cursor-pointer flex items-center justify-between gap-4"
+                >
+                  <div>
+                    <div className="font-bold text-sm text-[#fde68a] flex items-center gap-2">
+                      <span>{ch.label}</span>
+                      {cost > 0 && (
+                        <span className="text-xs px-2 py-0.5 rounded bg-[#4a2f12] text-[#fbbf24]">
+                          花费 {cost} G
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-[#cbbda4] mt-1">{ch.detail}</p>
+                  </div>
+                  <ArrowRight className="w-4 h-4 text-[#d4af37] shrink-0" />
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
 export const VictoryRewardView: React.FC = () => {
   const act = useGameStore((s) => s.act);
   const reward = useGameStore((s) => s.victoryReward);

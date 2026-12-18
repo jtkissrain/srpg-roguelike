@@ -322,7 +322,8 @@ export function createUnitInstance(
   const presetIdx = options?.seedIndex ?? unitSeq;
   const preset = pool[Math.abs(presetIdx) % pool.length];
 
-  const maxLvl = getClassMaxLevel(classId);
+  // Player units obey 20/40/60 tier promotion caps; enemy units may freely exceed tier caps via custom levelOffset / Endless!
+  const maxLvl = faction === 'enemy' ? 250 : getClassMaxLevel(classId);
   const clampedLevel = Math.max(1, Math.min(maxLvl, level));
 
   const temp: UnitInstance = {
