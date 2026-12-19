@@ -30,65 +30,65 @@
       },
       "3": {
         "statMult": 1,
-        "levelOffset": 20,
+        "levelOffset": 30,
         "squadCountDelta": 2,
         "maxSquadSize": 5,
         "hpMult": 1
       },
       "4": {
         "statMult": 1,
-        "levelOffset": 20,
+        "levelOffset": 40,
         "squadCountDelta": 4,
         "maxSquadSize": 6,
         "hpMult": 1
       },
       "5": {
         "statMult": 1,
-        "levelOffset": 20,
+        "levelOffset": 40,
         "squadCountDelta": 4,
         "maxSquadSize": 6,
         "hpMult": 1
       },
       "6": {
         "statMult": 1,
-        "levelOffset": 20,
+        "levelOffset": 45,
         "squadCountDelta": 4,
         "maxSquadSize": 7,
         "hpMult": 1
       },
       "7": {
         "statMult": 1,
-        "levelOffset": 20,
+        "levelOffset": 45,
         "squadCountDelta": 6,
         "maxSquadSize": 6
       },
       "8": {
         "statMult": 1,
-        "levelOffset": 20,
+        "levelOffset": 50,
         "squadCountDelta": 6,
         "maxSquadSize": 6
       },
       "9": {
         "statMult": 1,
-        "levelOffset": 20,
+        "levelOffset": 50,
         "squadCountDelta": 6,
         "maxSquadSize": 6
       },
       "10": {
         "statMult": 1,
-        "levelOffset": 20,
+        "levelOffset": 55,
         "squadCountDelta": 6,
         "maxSquadSize": 6
       },
       "11": {
         "statMult": 1,
-        "levelOffset": 20,
+        "levelOffset": 55,
         "squadCountDelta": 6,
         "maxSquadSize": 6
       },
       "12": {
         "statMult": 1,
-        "levelOffset": 20,
+        "levelOffset": 60,
         "squadCountDelta": 6,
         "maxSquadSize": 6
       }
