@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   ArrowRight,
   BookOpen,
@@ -6,11 +6,11 @@ import {
   Coins,
   Crown,
   Flame,
+  Gem,
   Home,
   Map as MapIcon,
   ScrollText,
   Settings,
-  Shield,
   ShoppingBag,
   Skull,
   Sparkles,
@@ -27,7 +27,6 @@ import {
   ELITE_AFFIX_METADATA,
   TOTAL_CAMPAIGN_ACTS,
 } from '../engine/campaignGenerator';
-import { relicRegistry } from '../engine/registries';
 import { canPromoteUnit } from '../engine/rosterManager';
 import { getRankQuotaForChapter, OFFICER_RANKS } from '../data/ranks';
 import { ALL_FEATS, evaluateFeatProgress } from '../data/achievements';
@@ -35,7 +34,7 @@ import { CHAPTER_STORY_SCRIPTS } from '../data/story/campaignStory';
 import { getPortraitDataUrlSync } from '../pixi/textureLoader';
 import { useGameStore } from '../store/gameStore';
 import { isLocalWorkshopAvailable } from '../workshopBridge';
-import { RELIC_RARITY_STYLES } from './relicStyles';
+import { RelicInventoryModal } from './RelicInventoryModal';
 
 const STEP_META: Record<
   ChapterStepType,
@@ -86,6 +85,7 @@ const STEP_META: Record<
 };
 
 export const CampaignMapView: React.FC = () => {
+  const [showRelicsModal, setShowRelicsModal] = useState(false);
   const chapterCampaign = useGameStore((s) => s.chapterCampaign);
   const difficulty = useGameStore((s) => s.difficulty);
   const audioMuted = useGameStore((s) => s.audioMuted);
@@ -160,27 +160,16 @@ export const CampaignMapView: React.FC = () => {
           </div>
         </div>
 
-        {/* Owned Relics Strip */}
-        <div className="hidden xl:flex items-center gap-1.5 max-w-[360px] overflow-x-auto py-1">
-          {relicIds.map((rId) => {
-            const relic = relicRegistry.get(rId);
-            if (!relic) return null;
-            const style = RELIC_RARITY_STYLES[relic.rarity];
-            return (
-              <div
-                key={rId}
-                title={`[${style.shortLabel}] ${relic.name}：${relic.description}`}
-                className={`px-2 py-1 rounded border text-[11px] flex items-center gap-1 shrink-0 ${style.bgClass} ${style.borderClass} ${style.textClass}`}
-              >
-                <Shield className="w-3 h-3" style={{ color: style.iconColor }} />
-                <span>{relic.name}</span>
-              </div>
-            );
-          })}
-        </div>
-
-        {/* Right Controls */}
-        <div className="flex items-center gap-2">
+        {/* Dedicated Relic Table Trigger + Right Controls */}
+        <div className="flex items-center gap-2 flex-wrap justify-end">
+          <button
+            onClick={() => setShowRelicsModal(true)}
+            className="btn-iron px-3 py-2 rounded text-xs sm:text-sm font-semibold flex items-center gap-1.5 cursor-pointer border-[#c084fc]/55 text-[#e9d5ff]"
+            title="打开独立军团圣物总览表（查看全部遗物与属性上限汇总）"
+          >
+            <Gem className="w-4 h-4 text-[#c084fc]" />
+            <span>遗物表 ({relicIds.length})</span>
+          </button>
           <div className="panel-stone px-3 py-2 rounded flex items-center gap-1.5 text-sm font-bold text-[#fbbf24]">
             <Coins className="w-4 h-4" />
             <span>{gold} G</span>
@@ -499,6 +488,9 @@ export const CampaignMapView: React.FC = () => {
           </button>
         </div>
       </main>
+      {showRelicsModal && (
+        <RelicInventoryModal relicIds={relicIds} onClose={() => setShowRelicsModal(false)} />
+      )}
     </div>
   );
 };

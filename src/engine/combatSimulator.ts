@@ -26,7 +26,12 @@ import {
   relicRegistry,
   skillRegistry,
 } from './registries';
-import { applyStatusModifiers, computeUnitStats, STATUS_METADATA } from './statCalculator';
+import {
+  applyStatusModifiers,
+  computeAggregateRelicBonuses,
+  computeUnitStats,
+  STATUS_METADATA,
+} from './statCalculator';
 import {
   evaluateConditions,
   executeEffectPrimitives,
@@ -82,6 +87,28 @@ function buildSnapshot(
     counterDamageBonusPct: 0,
     lowHpDamageBonusPct: 0,
   };
+
+  if (faction === 'enemy') {
+    const cls = classRegistry.get(unit.classId);
+    const tier = cls?.tier ?? 1;
+    const rank = squad.enemyRank ?? (squad.aiRole === 'boss' ? 'boss' : 'normal');
+    // Give enemies proper AP/PP parity by class tier & enemy rank so elites/bosses actually fight back!
+    if (rank === 'boss') {
+      stats.ap = Math.max(stats.ap, 3);
+      stats.pp = Math.max(stats.pp, 3);
+      perks.ignoreDefPct += 0.28;
+      perks.damageBonusPct += 24;
+    } else if (rank === 'elite') {
+      stats.ap = Math.max(stats.ap, tier >= 3 ? 3 : 2);
+      stats.pp = Math.max(stats.pp, 2);
+      perks.ignoreDefPct += 0.14;
+      perks.damageBonusPct += 10;
+    } else {
+      stats.ap = Math.max(stats.ap, tier >= 2 ? 2 : 1);
+      stats.pp = Math.max(stats.pp, tier >= 3 ? 2 : 1);
+      perks.ignoreDefPct += 0.06;
+    }
+  }
 
   if (faction === 'enemy' && enemyAffixes.length > 0) {
     if (enemyAffixes.includes('frenzy')) {
@@ -247,55 +274,50 @@ export function simulateSquadBattle(input: SimulateBattleInput): BattleResult {
     statuses: u.statuses.map((s) => ({ ...s })),
   }));
 
-  let playerDamageBonusPct = 0;
+  // Aggregate Player Relics with balanced hard caps (never infinite snowballing)
+  const aggRelics = computeAggregateRelicBonuses(input.playerRelicIds).capped;
+  const playerDamageBonusPct = aggRelics.damageBonusPct;
   const playerRelicMech: PlayerRelicMechanics = {
-    killHealPct: 0,
-    killGainAp: 0,
-    cheatDeathOnce: false,
-    dotDamageBonusPct: 0,
-    counterDamageBonusPct: 0,
-    firstHitDamageBonusPct: 0,
-    overhealToShieldPct: 0,
-    guardBonusReductionPct: 0,
-    cleanseOnRoundEnd: false,
-    lifestealPct: 0,
-    backRowDamageBonusPct: 0,
-    lowHpDamageBonusPct: 0,
+    killHealPct: aggRelics.killHealPct,
+    killGainAp: aggRelics.killGainAp,
+    cheatDeathOnce: aggRelics.cheatDeathOnce,
+    dotDamageBonusPct: aggRelics.dotDamageBonusPct,
+    counterDamageBonusPct: aggRelics.counterDamageBonusPct,
+    firstHitDamageBonusPct: aggRelics.firstHitDamageBonusPct,
+    overhealToShieldPct: aggRelics.overhealToShieldPct,
+    guardBonusReductionPct: aggRelics.guardBonusReductionPct,
+    cleanseOnRoundEnd: aggRelics.cleanseOnRoundEnd,
+    lifestealPct: aggRelics.lifestealPct,
+    backRowDamageBonusPct: aggRelics.backRowDamageBonusPct,
+    lowHpDamageBonusPct: aggRelics.lowHpDamageBonusPct,
   };
-
-  for (const rId of input.playerRelicIds) {
-    const m = relicRegistry.get(rId)?.modifiers;
-    if (!m) continue;
-    playerDamageBonusPct += m.damageBonusPct ?? 0;
-    playerRelicMech.killHealPct += m.killHealPct ?? 0;
-    playerRelicMech.killGainAp += m.killGainAp ?? 0;
-    if (m.cheatDeathOnce) playerRelicMech.cheatDeathOnce = true;
-    playerRelicMech.dotDamageBonusPct += m.dotDamageBonusPct ?? 0;
-    playerRelicMech.counterDamageBonusPct += m.counterDamageBonusPct ?? 0;
-    playerRelicMech.firstHitDamageBonusPct += m.firstHitDamageBonusPct ?? 0;
-    playerRelicMech.overhealToShieldPct = Math.max(
-      playerRelicMech.overhealToShieldPct,
-      m.overhealToShieldPct ?? 0
-    );
-    playerRelicMech.guardBonusReductionPct += m.guardBonusReductionPct ?? 0;
-    if (m.cleanseOnRoundEnd) playerRelicMech.cleanseOnRoundEnd = true;
-    playerRelicMech.lifestealPct += m.lifestealPct ?? 0;
-    playerRelicMech.backRowDamageBonusPct += m.backRowDamageBonusPct ?? 0;
-    playerRelicMech.lowHpDamageBonusPct += m.lowHpDamageBonusPct ?? 0;
-  }
 
   const playerSquad =
     input.attackerSquad.faction === 'player' ? input.attackerSquad : input.defenderSquad;
+  const enemySquad =
+    input.attackerSquad.faction === 'enemy' ? input.attackerSquad : input.defenderSquad;
+  const enemyRank = enemySquad.enemyRank ?? (enemySquad.aiRole === 'boss' ? 'boss' : 'normal');
   const playerDoc = playerSquad.doctrineId ? doctrineRegistry.get(playerSquad.doctrineId) : undefined;
   const playerDocMod =
     playerDoc?.levels[Math.max(0, Math.min(2, (playerSquad.doctrineLevel ?? 1) - 1))];
   if (playerDocMod?.dotBonusPct) {
-    playerRelicMech.dotDamageBonusPct += playerDocMod.dotBonusPct;
+    playerRelicMech.dotDamageBonusPct = Math.min(
+      65,
+      playerRelicMech.dotDamageBonusPct + Math.round(playerDocMod.dotBonusPct * 0.5)
+    );
   }
   if (playerDocMod?.openingBurnEnemy) {
+    const alivePlayers = units.filter((u) => u.faction === 'player' && u.alive);
+    const avgPower =
+      alivePlayers.length > 0
+        ? Math.round(
+            alivePlayers.reduce((sum, u) => sum + Math.max(u.stats.atk, u.stats.mag), 0) /
+              alivePlayers.length
+          )
+        : 30;
     for (const u of units) {
       if (u.faction === 'enemy' && u.alive) {
-        u.statuses.push({ id: 'burn', duration: 2 });
+        u.statuses.push({ id: 'burn', duration: 2, sourcePower: avgPower });
       }
     }
   }
@@ -629,10 +651,20 @@ export function simulateSquadBattle(input: SimulateBattleInput): BattleResult {
       for (const st of [...u.statuses]) {
         if (!u.alive) break;
         if (st.id === 'burn' || st.id === 'bleed' || st.id === 'poison') {
-          const pct = st.id === 'poison' ? 0.1 : st.id === 'burn' ? 0.09 : 0.08;
+          // Caster-power scaled DoT with strict %maxHp cap so high-HP enemies/bosses cannot be %HP-nuked!
+          const powerRatio = st.id === 'poison' ? 0.52 : st.id === 'burn' ? 0.46 : 0.42;
           const dotMult =
-            u.faction === 'enemy' ? 1 + playerRelicMech.dotDamageBonusPct / 100 : 1;
-          const dmg = Math.max(3, Math.round(u.maxHp * pct * dotMult));
+            u.faction === 'enemy' ? 1 + Math.min(65, playerRelicMech.dotDamageBonusPct) / 100 : 1;
+          const rawDot = Math.round((st.sourcePower ?? 32) * powerRatio * dotMult);
+          const hpCapPct =
+            u.faction === 'enemy'
+              ? enemyRank === 'boss'
+                ? 0.025
+                : enemyRank === 'elite'
+                ? 0.04
+                : 0.06
+              : 0.07;
+          const dmg = Math.max(3, Math.min(Math.round(u.maxHp * hpCapPct), rawDot));
           u.hp = Math.max(0, u.hp - dmg);
           if (
             u.hp <= 0 &&
@@ -661,7 +693,7 @@ export function simulateSquadBattle(input: SimulateBattleInput): BattleResult {
             events.push({ type: 'unit_death', unitId: u.unitId });
           }
         } else if (st.id === 'regen' && u.hp < u.maxHp) {
-          const heal = Math.max(4, Math.round(u.maxHp * 0.1));
+          const heal = Math.max(3, Math.round(u.maxHp * 0.06));
           u.hp = Math.min(u.maxHp, u.hp + heal);
           events.push({
             type: 'status_tick',
@@ -707,7 +739,7 @@ export function simulateSquadBattle(input: SimulateBattleInput): BattleResult {
     runReactiveTrigger('on_round_end', 'enemy', {}, 1);
   }
 
-  // Determine winner (wipeout or higher total damage ratio)
+  // Determine winner (wipeout or smaller net HP% lost ratio when both sides survive)
   const playerAlive = isSquadAlive(units, 'player');
   const enemyAlive = isSquadAlive(units, 'enemy');
 
@@ -716,12 +748,28 @@ export function simulateSquadBattle(input: SimulateBattleInput): BattleResult {
     winner = 'player';
   } else if (enemyAlive && !playerAlive) {
     winner = 'enemy';
-  } else if (ctx.totals.attackerDamage > ctx.totals.defenderDamage) {
-    winner = input.attackerSquad.faction;
-  } else if (ctx.totals.defenderDamage > ctx.totals.attackerDamage) {
-    winner = input.defenderSquad.faction;
   } else {
-    winner = 'draw';
+    const calcLossPct = (faction: Faction) => {
+      const init = initialUnits.filter((u) => u.faction === faction);
+      const fin = units.filter((u) => u.faction === faction);
+      const maxTotal = Math.max(1, init.reduce((s, u) => s + u.maxHp, 0));
+      const initHp = init.reduce((s, u) => s + u.hp, 0);
+      const finHp = fin.reduce((s, u) => s + u.hp, 0);
+      return Math.max(0, initHp - finHp) / maxTotal;
+    };
+    const playerLossPct = calcLossPct('player');
+    const enemyLossPct = calcLossPct('enemy');
+    if (enemyLossPct > playerLossPct + 0.01) {
+      winner = 'player';
+    } else if (playerLossPct > enemyLossPct + 0.01) {
+      winner = 'enemy';
+    } else if (ctx.totals.attackerDamage > ctx.totals.defenderDamage) {
+      winner = input.attackerSquad.faction;
+    } else if (ctx.totals.defenderDamage > ctx.totals.attackerDamage) {
+      winner = input.defenderSquad.faction;
+    } else {
+      winner = 'draw';
+    }
   }
 
   events.push({

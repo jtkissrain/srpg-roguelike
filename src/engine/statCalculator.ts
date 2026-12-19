@@ -109,6 +109,169 @@ export const STATUS_METADATA: Record<StatusId, StatusMeta> = {
   },
 };
 
+export interface AggregateRelicBonuses {
+  statBonus: BaseStats;
+  damageBonusPct: number;
+  firstHitDamageBonusPct: number;
+  backRowDamageBonusPct: number;
+  counterDamageBonusPct: number;
+  lowHpDamageBonusPct: number;
+  dotDamageBonusPct: number;
+  guardBonusReductionPct: number;
+  lifestealPct: number;
+  overhealToShieldPct: number;
+  killHealPct: number;
+  killGainAp: number;
+  xpBonusPct: number;
+  goldBonusPct: number;
+  captureGoldBonusPct: number;
+  healAfterBattlePct: number;
+  moveRangeBonus: number;
+  attackRangeBonus: number;
+  terrainDefMult: number;
+  cheatDeathOnce: boolean;
+  cleanseOnRoundEnd: boolean;
+}
+
+/**
+ * Balanced Aggregate Relic Hard Caps:
+ * Keeps Relics + Gear + Doctrine + Officer Rank combined power around 3x~4x of bare baseline
+ * even when holding 25~50 relics, preventing infinite stat/AP/XP snowballing!
+ */
+export const RELIC_AGGREGATE_CAPS = {
+  maxHp: 80,
+  atk: 24,
+  mag: 24,
+  def: 20,
+  res: 20,
+  spd: 10,
+  crit: 18,
+  acc: 18,
+  eva: 12,
+  ap: 1,
+  pp: 1,
+  damageBonusPct: 30,
+  firstHitDamageBonusPct: 30,
+  backRowDamageBonusPct: 25,
+  counterDamageBonusPct: 30,
+  lowHpDamageBonusPct: 30,
+  dotDamageBonusPct: 50,
+  guardBonusReductionPct: 14,
+  lifestealPct: 0.15,
+  overhealToShieldPct: 50,
+  killHealPct: 18,
+  killGainAp: 1,
+  xpBonusPct: 35,
+  goldBonusPct: 45,
+  captureGoldBonusPct: 60,
+  healAfterBattlePct: 35,
+  moveRangeBonus: 2,
+  attackRangeBonus: 1,
+  terrainDefMult: 1.6,
+} as const;
+
+export function computeAggregateRelicBonuses(relicIds: readonly string[]): {
+  raw: AggregateRelicBonuses;
+  capped: AggregateRelicBonuses;
+} {
+  const raw: AggregateRelicBonuses = {
+    statBonus: { maxHp: 0, atk: 0, mag: 0, def: 0, res: 0, spd: 0, crit: 0, acc: 0, eva: 0, ap: 0, pp: 0 },
+    damageBonusPct: 0,
+    firstHitDamageBonusPct: 0,
+    backRowDamageBonusPct: 0,
+    counterDamageBonusPct: 0,
+    lowHpDamageBonusPct: 0,
+    dotDamageBonusPct: 0,
+    guardBonusReductionPct: 0,
+    lifestealPct: 0,
+    overhealToShieldPct: 0,
+    killHealPct: 0,
+    killGainAp: 0,
+    xpBonusPct: 0,
+    goldBonusPct: 0,
+    captureGoldBonusPct: 0,
+    healAfterBattlePct: 0,
+    moveRangeBonus: 0,
+    attackRangeBonus: 0,
+    terrainDefMult: 1.0,
+    cheatDeathOnce: false,
+    cleanseOnRoundEnd: false,
+  };
+
+  for (const rId of relicIds) {
+    const relic: RelicDef | undefined = relicRegistry.get(rId);
+    if (!relic) continue;
+    const m = relic.modifiers;
+    if (m.statBonus) {
+      for (const key of Object.keys(m.statBonus) as Array<keyof BaseStats>) {
+        const v = m.statBonus[key];
+        if (typeof v === 'number') raw.statBonus[key] += v;
+      }
+    }
+    raw.damageBonusPct += m.damageBonusPct ?? 0;
+    raw.firstHitDamageBonusPct += m.firstHitDamageBonusPct ?? 0;
+    raw.backRowDamageBonusPct += m.backRowDamageBonusPct ?? 0;
+    raw.counterDamageBonusPct += m.counterDamageBonusPct ?? 0;
+    raw.lowHpDamageBonusPct += m.lowHpDamageBonusPct ?? 0;
+    raw.dotDamageBonusPct += m.dotDamageBonusPct ?? 0;
+    raw.guardBonusReductionPct += m.guardBonusReductionPct ?? 0;
+    raw.lifestealPct += m.lifestealPct ?? 0;
+    raw.overhealToShieldPct = Math.max(raw.overhealToShieldPct, m.overhealToShieldPct ?? 0);
+    raw.killHealPct += m.killHealPct ?? 0;
+    raw.killGainAp += m.killGainAp ?? 0;
+    raw.xpBonusPct += m.xpBonusPct ?? 0;
+    raw.goldBonusPct += m.goldBonusPct ?? 0;
+    raw.captureGoldBonusPct += m.captureGoldBonusPct ?? 0;
+    raw.healAfterBattlePct += m.healAfterBattlePct ?? 0;
+    raw.moveRangeBonus += m.moveRangeBonus ?? 0;
+    raw.attackRangeBonus += m.attackRangeBonus ?? 0;
+    if (m.terrainDefMult && m.terrainDefMult > raw.terrainDefMult) {
+      raw.terrainDefMult = m.terrainDefMult;
+    }
+    if (m.cheatDeathOnce) raw.cheatDeathOnce = true;
+    if (m.cleanseOnRoundEnd) raw.cleanseOnRoundEnd = true;
+  }
+
+  const c = RELIC_AGGREGATE_CAPS;
+  const capped: AggregateRelicBonuses = {
+    statBonus: {
+      maxHp: Math.min(c.maxHp, raw.statBonus.maxHp),
+      atk: Math.min(c.atk, raw.statBonus.atk),
+      mag: Math.min(c.mag, raw.statBonus.mag),
+      def: Math.min(c.def, raw.statBonus.def),
+      res: Math.min(c.res, raw.statBonus.res),
+      spd: Math.min(c.spd, raw.statBonus.spd),
+      crit: Math.min(c.crit, raw.statBonus.crit),
+      acc: Math.min(c.acc, raw.statBonus.acc),
+      eva: Math.min(c.eva, raw.statBonus.eva),
+      ap: Math.min(c.ap, raw.statBonus.ap),
+      pp: Math.min(c.pp, raw.statBonus.pp),
+    },
+    damageBonusPct: Math.min(c.damageBonusPct, raw.damageBonusPct),
+    firstHitDamageBonusPct: Math.min(c.firstHitDamageBonusPct, raw.firstHitDamageBonusPct),
+    backRowDamageBonusPct: Math.min(c.backRowDamageBonusPct, raw.backRowDamageBonusPct),
+    counterDamageBonusPct: Math.min(c.counterDamageBonusPct, raw.counterDamageBonusPct),
+    lowHpDamageBonusPct: Math.min(c.lowHpDamageBonusPct, raw.lowHpDamageBonusPct),
+    dotDamageBonusPct: Math.min(c.dotDamageBonusPct, raw.dotDamageBonusPct),
+    guardBonusReductionPct: Math.min(c.guardBonusReductionPct, raw.guardBonusReductionPct),
+    lifestealPct: Math.min(c.lifestealPct, raw.lifestealPct),
+    overhealToShieldPct: Math.min(c.overhealToShieldPct, raw.overhealToShieldPct),
+    killHealPct: Math.min(c.killHealPct, raw.killHealPct),
+    killGainAp: Math.min(c.killGainAp, raw.killGainAp),
+    xpBonusPct: Math.min(c.xpBonusPct, raw.xpBonusPct),
+    goldBonusPct: Math.min(c.goldBonusPct, raw.goldBonusPct),
+    captureGoldBonusPct: Math.min(c.captureGoldBonusPct, raw.captureGoldBonusPct),
+    healAfterBattlePct: Math.min(c.healAfterBattlePct, raw.healAfterBattlePct),
+    moveRangeBonus: Math.min(c.moveRangeBonus, raw.moveRangeBonus),
+    attackRangeBonus: Math.min(c.attackRangeBonus, raw.attackRangeBonus),
+    terrainDefMult: Math.min(c.terrainDefMult, raw.terrainDefMult),
+    cheatDeathOnce: raw.cheatDeathOnce,
+    cleanseOnRoundEnd: raw.cleanseOnRoundEnd,
+  };
+
+  return { raw, capped };
+}
+
 export interface ComputeStatsOptions {
   equipmentByUid?: Record<string, EquipmentInstance>;
   captainRankId?: OfficerRankId;
@@ -162,7 +325,7 @@ export function computeUnitStats(
         const v = def.statBonus[key];
         if (typeof v === 'number') {
           if (enh > 0 && key !== 'ap' && key !== 'pp') {
-            stats[key] += Math.round(v * (1 + enh * 0.22)) + (v > 0 ? enh : 0);
+            stats[key] += Math.round(v * (1 + enh * 0.14));
           } else {
             stats[key] += v;
           }
@@ -171,32 +334,41 @@ export function computeUnitStats(
     }
   }
 
-  // Global Relics (flat bonuses + role-specific bonuses + terrain defense multiplier)
-  let terrainDefMult = 1.0;
+  // Global Relics (capped flat bonuses + capped role-specific bonuses + terrain defense multiplier)
+  const aggRelics = computeAggregateRelicBonuses(relicIds).capped;
+  for (const key of Object.keys(aggRelics.statBonus) as Array<keyof BaseStats>) {
+    stats[key] += aggRelics.statBonus[key];
+  }
+
+  const roleSums: Partial<BaseStats> = {};
   for (const rId of relicIds) {
     const relic: RelicDef | undefined = relicRegistry.get(rId);
-    if (!relic) continue;
-    if (relic.modifiers.statBonus) {
-      for (const key of Object.keys(relic.modifiers.statBonus) as Array<keyof BaseStats>) {
-        const v = relic.modifiers.statBonus[key];
-        if (typeof v === 'number') {
-          stats[key] += v;
-        }
-      }
-    }
-    if (relic.modifiers.roleStatBonus && relic.modifiers.roleStatBonus.role === cls.role) {
+    if (relic?.modifiers.roleStatBonus && relic.modifiers.roleStatBonus.role === cls.role) {
       const rs = relic.modifiers.roleStatBonus.stats;
       for (const key of Object.keys(rs) as Array<keyof BaseStats>) {
         const v = rs[key];
         if (typeof v === 'number') {
-          stats[key] += v;
+          roleSums[key] = (roleSums[key] ?? 0) + v;
         }
       }
     }
-    if (relic.modifiers.terrainDefMult && relic.modifiers.terrainDefMult > terrainDefMult) {
-      terrainDefMult = relic.modifiers.terrainDefMult;
-    }
   }
+  const roleCaps: Partial<BaseStats> = {
+    maxHp: 40,
+    atk: 14,
+    mag: 14,
+    def: 12,
+    res: 12,
+    spd: 6,
+    crit: 12,
+    acc: 10,
+    eva: 8,
+  };
+  for (const key of Object.keys(roleSums) as Array<keyof BaseStats>) {
+    const cap = roleCaps[key] ?? 12;
+    stats[key] += Math.min(cap, roleSums[key] ?? 0);
+  }
+  const terrainDefMult = aggRelics.terrainDefMult;
 
   // Captain Officer Rank Command Aura
   if (options?.captainRankId) {
@@ -244,6 +416,12 @@ export function computeUnitStats(
     stats.eva += terrain.evaBonus;
   }
 
+  // Action economy & secondary stat sanity caps so stacked bonuses never break combat math
+  stats.ap = Math.max(1, Math.min(3, stats.ap));
+  stats.pp = Math.max(1, Math.min(3, stats.pp));
+  stats.crit = Math.max(0, Math.min(65, stats.crit));
+  stats.eva = Math.max(0, Math.min(48, stats.eva));
+
   return stats;
 }
 
@@ -288,6 +466,12 @@ export function getClassMaxLevel(classId: string): number {
   return TIER_MAX_LEVEL[cls.tier] ?? 20;
 }
 
-export function xpNeededForLevel(level: number): number {
-  return Math.round(65 + (level - 1) * 20);
+export function xpNeededForLevel(level: number, tier: 1 | 2 | 3 = 1): number {
+  if (tier === 2) {
+    return Math.round(240 + (level - 1) * 34);
+  }
+  if (tier === 3) {
+    return Math.round(420 + (level - 1) * 48);
+  }
+  return Math.round(90 + (level - 1) * 24);
 }

@@ -92,18 +92,18 @@ export function createDefaultCustomDifficultyConfig(): CustomDifficultyConfig {
     endlessStatGrowthPerAct: 0.14,
     endlessLevelStepPerAct: 6,
     chapters: {
-      1: { statMult: 0.98, hpMult: 1.0, levelOffset: 0, squadCountDelta: 0, maxSquadSize: 4 },
-      2: { statMult: 1.16, hpMult: 1.0, levelOffset: 0, squadCountDelta: 0, maxSquadSize: 4 },
-      3: { statMult: 1.22, hpMult: 1.0, levelOffset: 0, squadCountDelta: 0, maxSquadSize: 5 },
-      4: { statMult: 1.28, hpMult: 1.0, levelOffset: 0, squadCountDelta: 0, maxSquadSize: 6 },
-      5: { statMult: 1.36, hpMult: 1.0, levelOffset: 0, squadCountDelta: 0, maxSquadSize: 6 },
-      6: { statMult: 1.42, hpMult: 1.0, levelOffset: 0, squadCountDelta: 0, maxSquadSize: 7 },
-      7: { statMult: 1.5, hpMult: 1.05, levelOffset: 0, squadCountDelta: 0, maxSquadSize: 7 },
-      8: { statMult: 1.58, hpMult: 1.1, levelOffset: 0, squadCountDelta: 0, maxSquadSize: 8 },
-      9: { statMult: 1.66, hpMult: 1.15, levelOffset: 0, squadCountDelta: 0, maxSquadSize: 8 },
-      10: { statMult: 1.74, hpMult: 1.2, levelOffset: 0, squadCountDelta: 0, maxSquadSize: 9 },
-      11: { statMult: 1.84, hpMult: 1.25, levelOffset: 0, squadCountDelta: 0, maxSquadSize: 9 },
-      12: { statMult: 1.94, hpMult: 1.35, levelOffset: 0, squadCountDelta: 0, maxSquadSize: 9 },
+      1: { statMult: 1.05, hpMult: 1.1, levelOffset: 0, squadCountDelta: 0, maxSquadSize: 4 },
+      2: { statMult: 1.24, hpMult: 1.24, levelOffset: 0, squadCountDelta: 0, maxSquadSize: 4 },
+      3: { statMult: 1.36, hpMult: 1.34, levelOffset: 0, squadCountDelta: 0, maxSquadSize: 5 },
+      4: { statMult: 1.46, hpMult: 1.44, levelOffset: 0, squadCountDelta: 0, maxSquadSize: 6 },
+      5: { statMult: 1.56, hpMult: 1.54, levelOffset: 0, squadCountDelta: 0, maxSquadSize: 6 },
+      6: { statMult: 1.66, hpMult: 1.64, levelOffset: 0, squadCountDelta: 0, maxSquadSize: 7 },
+      7: { statMult: 1.76, hpMult: 1.74, levelOffset: 0, squadCountDelta: 0, maxSquadSize: 7 },
+      8: { statMult: 1.86, hpMult: 1.84, levelOffset: 0, squadCountDelta: 0, maxSquadSize: 8 },
+      9: { statMult: 1.96, hpMult: 1.94, levelOffset: 0, squadCountDelta: 0, maxSquadSize: 8 },
+      10: { statMult: 2.08, hpMult: 2.05, levelOffset: 0, squadCountDelta: 0, maxSquadSize: 9 },
+      11: { statMult: 2.2, hpMult: 2.16, levelOffset: 0, squadCountDelta: 0, maxSquadSize: 9 },
+      12: { statMult: 2.32, hpMult: 2.28, levelOffset: 0, squadCountDelta: 0, maxSquadSize: 9 },
     },
   };
 }
@@ -391,45 +391,53 @@ const CHAR_TO_TERRAIN: Record<string, TerrainType> = {
 function applyDifficultyScalingToEnemyUnit(
   unit: UnitInstance,
   difficulty: DifficultyLevel,
-  chapter: number
+  chapter: number,
+  enemyRank: 'normal' | 'elite' | 'boss' = 'normal'
 ): UnitInstance {
   const cfg = DIFFICULTY_CONFIGS[difficulty];
   const custom = getCustomDifficultyConfig();
   const chKey = Math.min(TOTAL_CAMPAIGN_ACTS, Math.max(1, chapter));
   const endlessDepth = Math.max(0, chapter - TOTAL_CAMPAIGN_ACTS);
 
-  const defaultChapterFactors: Record<number, number> = {
-    1: 0.98,
-    2: 1.16,
-    3: 1.22,
-    4: 1.28,
-    5: 1.36,
-    6: 1.42,
-    7: 1.5,
-    8: 1.58,
-    9: 1.66,
-    10: 1.74,
-    11: 1.84,
-    12: 1.94,
+  // Calibrated default scaling curves so:
+  // - Normal enemies = ~2.0x-2.5x bare player power
+  // - Elite enemies  = ~2.5x-3.5x bare player power
+  // - Boss enemies   = ~3.5x-4.5x bare player power (requires 2-3 player squads coordinating!)
+  const defaultChapterFactors: Record<number, { stat: number; hp: number }> = {
+    1: { stat: 1.05, hp: 1.1 },
+    2: { stat: 1.24, hp: 1.24 },
+    3: { stat: 1.36, hp: 1.34 },
+    4: { stat: 1.46, hp: 1.44 },
+    5: { stat: 1.56, hp: 1.54 },
+    6: { stat: 1.66, hp: 1.64 },
+    7: { stat: 1.76, hp: 1.74 },
+    8: { stat: 1.86, hp: 1.84 },
+    9: { stat: 1.96, hp: 1.94 },
+    10: { stat: 2.08, hp: 2.05 },
+    11: { stat: 2.2, hp: 2.16 },
+    12: { stat: 2.32, hp: 2.28 },
   };
+  const defCh = defaultChapterFactors[chKey] ?? { stat: 1.65, hp: 1.65 };
   const defaultChapterFactor =
     chapter <= TOTAL_CAMPAIGN_ACTS
-      ? (defaultChapterFactors[chapter] ?? 1.5)
-      : 1.94 + endlessDepth * (custom?.endlessStatGrowthPerAct ?? 0.14);
+      ? defCh.stat
+      : 2.32 + endlessDepth * (custom?.endlessStatGrowthPerAct ?? 0.14);
 
   const chapterFactor =
     custom && chapter <= TOTAL_CAMPAIGN_ACTS && custom.chapters[chKey]
       ? custom.chapters[chKey].statMult
       : custom && endlessDepth > 0
-      ? (custom.chapters[TOTAL_CAMPAIGN_ACTS]?.statMult ?? 1.94) +
+      ? (custom.chapters[TOTAL_CAMPAIGN_ACTS]?.statMult ?? 2.32) +
         endlessDepth * custom.endlessStatGrowthPerAct
       : defaultChapterFactor;
+
+  const rankStatMult = enemyRank === 'boss' ? 1.72 : enemyRank === 'elite' ? 1.36 : 1.0;
+  const rankHpMult = enemyRank === 'boss' ? 2.3 : enemyRank === 'elite' ? 1.58 : 1.0;
 
   const cls = classRegistry.get(unit.classId);
   if (!cls) return unit;
 
   // Simulated prior-tier promotion carryover for enemy Tier 2 / Tier 3 veterans!
-  // Fixes the root cause where player promotions carried over 19/58 levels of growth while enemies started blank.
   const carryFactor = custom ? custom.enemyCarryoverFactor : 1.0;
   let carryHp = 0;
   let carryAtk = 0;
@@ -438,19 +446,24 @@ function applyDifficultyScalingToEnemyUnit(
   let carryRes = 0;
   let carrySpd = 0;
   if (carryFactor > 0 && cls.tier >= 2) {
-    const simLevels = cls.tier === 2 ? 14 : 34;
-    carryHp = Math.round(cls.growth.maxHp * simLevels * 0.55 * carryFactor);
-    carryAtk = Math.round(cls.growth.atk * simLevels * 0.52 * carryFactor);
-    carryMag = Math.round(cls.growth.mag * simLevels * 0.52 * carryFactor);
-    carryDef = Math.round(cls.growth.def * simLevels * 0.48 * carryFactor);
-    carryRes = Math.round(cls.growth.res * simLevels * 0.48 * carryFactor);
-    carrySpd = Math.round(cls.growth.spd * simLevels * 0.42 * carryFactor);
+    const simLevels = cls.tier === 2 ? 16 : 36;
+    carryHp = Math.round(cls.growth.maxHp * simLevels * 0.58 * carryFactor);
+    carryAtk = Math.round(cls.growth.atk * simLevels * 0.54 * carryFactor);
+    carryMag = Math.round(cls.growth.mag * simLevels * 0.54 * carryFactor);
+    carryDef = Math.round(cls.growth.def * simLevels * 0.5 * carryFactor);
+    carryRes = Math.round(cls.growth.res * simLevels * 0.5 * carryFactor);
+    carrySpd = Math.round(cls.growth.spd * simLevels * 0.44 * carryFactor);
   }
 
-  const mult = cfg.enemyStatMult * chapterFactor;
-  const chHpMult = custom && custom.chapters[chKey]?.hpMult ? custom.chapters[chKey].hpMult! : 1.0;
+  const mult = cfg.enemyStatMult * chapterFactor * rankStatMult;
+  const chHpMult =
+    custom && custom.chapters[chKey]?.hpMult
+      ? custom.chapters[chKey].hpMult!
+      : chapter <= TOTAL_CAMPAIGN_ACTS
+      ? defCh.hp
+      : 1.95 + endlessDepth * 0.14;
   const globalHpMult = custom?.globalEnemyHpMult ? custom.globalEnemyHpMult : 1.0;
-  const totalHpMult = Math.max(0.25, Math.min(100, chHpMult * globalHpMult));
+  const totalHpMult = Math.max(0.25, Math.min(100, chHpMult * globalHpMult * rankHpMult));
 
   const lvlBonus = Math.max(0, unit.level - 1);
   const tierScale = cls.tier === 1 ? 1.0 : cls.tier === 2 ? 0.68 : 0.56;
@@ -493,7 +506,8 @@ function buildEnemySquadFromSpec(
   idPrefix: string,
   chapter: number,
   difficulty: DifficultyLevel,
-  seedOffset: number
+  seedOffset: number,
+  battleType: 'skirmish' | 'elite' | 'story' = 'story'
 ): { squad: Squad; units: Record<string, UnitInstance> } {
   const cfg = DIFFICULTY_CONFIGS[difficulty];
   const custom = getCustomDifficultyConfig();
@@ -501,6 +515,11 @@ function buildEnemySquadFromSpec(
   const customLvlOffset = custom?.chapters[chKey]?.levelOffset ?? 0;
   const endlessDepth = Math.max(0, chapter - TOTAL_CAMPAIGN_ACTS);
   const endlessLvlAdd = endlessDepth * (custom?.endlessLevelStepPerAct ?? 6);
+  const enemyRank: 'normal' | 'elite' | 'boss' = spec.isBoss
+    ? 'boss'
+    : battleType === 'elite'
+    ? 'elite'
+    : 'normal';
   const units: Record<string, UnitInstance> = {};
   const unitIds: string[] = [];
 
@@ -518,7 +537,7 @@ function buildEnemySquadFromSpec(
       col: uSpec.col,
       seedIndex: seedOffset + uIdx * 3,
     });
-    const scaled = applyDifficultyScalingToEnemyUnit(raw, difficulty, chapter);
+    const scaled = applyDifficultyScalingToEnemyUnit(raw, difficulty, chapter, enemyRank);
     units[scaled.id] = scaled;
     unitIds.push(scaled.id);
   });
@@ -534,10 +553,11 @@ function buildEnemySquadFromSpec(
     homeX: spec.mapX,
     homeY: spec.mapY,
     aiRole: spec.aiRole ?? (spec.isBoss ? 'boss' : 'aggressive'),
+    enemyRank,
     hasMoved: false,
     hasActed: false,
     morale: 100,
-    bannerColor: spec.isBoss ? '#7f1d1d' : '#4a1d1d',
+    bannerColor: spec.isBoss ? '#7f1d1d' : enemyRank === 'elite' ? '#6b1d1d' : '#4a1d1d',
   };
 
   return { squad, units };
@@ -777,12 +797,18 @@ function buildEncounterFromCustomStage(
   let bossSquadId: string | undefined;
 
   stage.enemies.forEach((spec, idx) => {
+    // In Story Battles, boss is 'boss', the last 1-2 inner-guard squads are 'elite', outer patrols are 'normal'
+    const resolvedBattleType: 'skirmish' | 'elite' | 'story' =
+      battleType === 'story' && !spec.isBoss && idx >= Math.max(1, stage.enemies.length - 3)
+        ? 'elite'
+        : battleType;
     const built = buildEnemySquadFromSpec(
       spec,
       `enemy_${stage.id}_${idx}`,
       chapter,
       difficulty,
-      idx * 7 + 3
+      idx * 7 + 3,
+      resolvedBattleType
     );
     if (spec.isBoss) bossSquadId = built.squad.id;
     enemySquads.push(built.squad);
@@ -1251,6 +1277,7 @@ export function generateChapterBattle(
     const sqUnits: UnitInstance[] = [];
     const usedCells = new Set<string>();
 
+    const procEnemyRank: 'normal' | 'elite' = battleType === 'elite' ? 'elite' : 'normal';
     const placeSlot = (preferredCols: GridCol[], pools: ReturnType<typeof buildPool>) => {
       const effectivePool = pools.all.length > 0 ? pools : frontPools;
       const cls = pickFromPool(effectivePool);
@@ -1258,7 +1285,7 @@ export function generateChapterBattle(
         faction: 'enemy',
         seedIndex: rng.int(1, 300) + s * 13,
       });
-      const scaled = applyDifficultyScalingToEnemyUnit(raw, difficulty, chapter);
+      const scaled = applyDifficultyScalingToEnemyUnit(raw, difficulty, chapter, procEnemyRank);
       for (const c of preferredCols) {
         for (const r of [1, 0, 2] as GridRow[]) {
           const key = `${r},${c}`;
@@ -1322,6 +1349,7 @@ export function generateChapterBattle(
       homeX: ex,
       homeY: ey,
       aiRole: aiRoles[s % aiRoles.length],
+      enemyRank: procEnemyRank,
       hasMoved: false,
       hasActed: false,
       morale: 100,
@@ -1565,20 +1593,32 @@ export function generateChapterVictoryReward(
   const isElite = step.type === 'elite';
 
   const baseGold =
-    customRewardGold ??
-    (isStory ? 220 + chapter * 75 : isElite ? 150 + chapter * 45 : 95 + chapter * 30);
+    customRewardGold
+      ? Math.round(customRewardGold * 0.72)
+      : isStory
+      ? 150 + chapter * 45
+      : isElite
+      ? 100 + chapter * 28
+      : 65 + chapter * 18;
   const gold = Math.round(baseGold * cfg.goldMult * (custom?.goldMult ?? 1.0));
 
-  // Calibrated 12-Chapter + Endless XP curve for 20 / 40 / 60 caps:
-  // - Ch.1..Ch.3 end -> T1 Lv.20 (Promote to T2!)
-  // - Ch.4..Ch.7 -> T2 Lv.1..40 (Promote to T3 around Ch.8!)
-  // - Ch.8..Ch.12 -> T3 Lv.1..40 -> Endless Ch.13+ climb to T3 Lv.60!
+  // Calibrated 12-Chapter + Endless XP curve matching Tier-scaled XP thresholds (T1=90+24L, T2=240+34L, T3=420+48L):
+  // - Ch.1..Ch.3 end -> T1 Lv.20 (Promote to T2 Lv.1!)
+  // - Ch.4 Step 7 (before Ch.4 finale) -> T2 Lv.5~6!
+  // - Ch.5..Ch.8 -> T2 Lv.10..40 (Promote to T3 around Ch.8-9!)
+  // - Ch.9..Ch.12 -> T3 Lv.1..35 -> Endless Ch.13+ climb to T3 Lv.60!
   const baseXp =
-    chapter <= 6
-      ? (isStory ? 195 : isElite ? 160 : 125) + (chapter - 1) * 26
+    chapter <= 3
+      ? (isStory ? 280 : isElite ? 225 : 185) + (chapter - 1) * 48
+      : chapter === 4
+      ? isStory
+        ? 360
+        : isElite
+        ? 295
+        : 245
       : chapter <= 12
-      ? (isStory ? 340 : isElite ? 280 : 225) + (chapter - 7) * 32
-      : (isStory ? 540 : isElite ? 450 : 370) + (chapter - 13) * 55;
+      ? (isStory ? 410 : isElite ? 335 : 280) + (chapter - 5) * 45
+      : (isStory ? 750 : isElite ? 620 : 520) + (chapter - 13) * 65;
   const xpPerUnit = baseXp;
 
   const unlockTier3 = playerMaxTier >= 3 || chapter >= 8;

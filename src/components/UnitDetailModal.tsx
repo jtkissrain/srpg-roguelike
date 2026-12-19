@@ -170,7 +170,7 @@ export const UnitDetailModal: React.FC<UnitDetailModalProps> = ({
     .map((id) => skillRegistry.get(id))
     .filter((sk): sk is SkillDef => Boolean(sk));
 
-  const nextXp = xpNeededForLevel(unit.level);
+  const nextXp = xpNeededForLevel(unit.level, cls.tier);
   const maxLvl = getClassMaxLevel(unit.classId);
   const isMaxLevel = unit.level >= maxLvl;
   const promoteCheck = canPromoteUnit(unit);

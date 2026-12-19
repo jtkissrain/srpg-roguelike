@@ -396,6 +396,8 @@ export interface Squad {
   doctrineLevel?: 1 | 2 | 3;
   /** Enemy AI behavioral role */
   aiRole?: SquadAiRole;
+  /** Enemy combat tier classification for AP/PP & DoT balance */
+  enemyRank?: 'normal' | 'elite' | 'boss';
   homeX?: number;
   homeY?: number;
 }
@@ -442,6 +444,8 @@ export interface RelicDef {
 export interface CombatStatusInstance {
   id: StatusId;
   duration: number;
+  /** Caster's ATK/MAG snapshot when DoT status was applied (prevents %maxHp boss-nuke exploits) */
+  sourcePower?: number;
 }
 
 export interface CombatUnitSnapshot {

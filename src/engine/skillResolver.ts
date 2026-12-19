@@ -362,9 +362,9 @@ function applySingleEffect(
           const totalIgnoreDef = Math.min(0.75, (eff.ignoreDefPct ?? 0) + (actorPerks?.ignoreDefPct ?? 0));
           const effectiveDef = rawDefense * (1 - totalIgnoreDef);
 
-          // Smooth realistic armor mitigation formula (no zero-damage walls, armor matters strongly)
-          const mitigation = 100 / (100 + Math.max(0, effectiveDef) * 2.15);
-          let rawDmg = offense * eff.power * mitigation * 1.45;
+          // Smooth SRPG armor mitigation formula (DEF strongly matters without creating 95%-immune brick walls)
+          const mitigation = 100 / (100 + Math.max(0, effectiveDef) * 1.15);
+          let rawDmg = offense * eff.power * mitigation * 1.35;
 
           // Bonus vs status
           if (
@@ -417,21 +417,23 @@ function applySingleEffect(
             extraDmgPct += actorPerks.lowHpDamageBonusPct * missingRatio;
           }
           if (extraDmgPct !== 0) {
-            rawDmg *= 1 + extraDmgPct / 100;
+            // Hard cap total combined combat damage multiplier (+75%) so relics/gear/doctrines never explode
+            const clampedDmgPct = Math.max(-40, Math.min(75, extraDmgPct));
+            rawDmg *= 1 + clampedDmgPct / 100;
           }
 
-          // Target Doctrine damage reduction
+          // Target Doctrine damage reduction (capped at 18%)
           if (targetPerks?.damageReductionPct) {
-            rawDmg *= Math.max(0.4, 1 - targetPerks.damageReductionPct / 100);
+            rawDmg *= Math.max(0.82, 1 - Math.min(18, targetPerks.damageReductionPct) / 100);
           }
 
-          // Guard reduction (+ relic guard bonus)
+          // Guard reduction (+ capped relic guard bonus; max total 48% reduction so frontline tanks still feel Elite/Boss pressure)
           if (isGuarded) {
             const relicGuardBonus =
               activeTarget.faction === 'player'
                 ? (ctx.playerRelicMech?.guardBonusReductionPct ?? 0) / 100
                 : 0;
-            rawDmg *= Math.max(0.12, 1 - (guardReduction + relicGuardBonus));
+            rawDmg *= Math.max(0.52, 1 - Math.min(0.48, guardReduction * 0.72 + relicGuardBonus));
           }
 
           // Crit roll
@@ -489,11 +491,13 @@ function applySingleEffect(
             targetShieldAfter: activeTarget.shield,
           });
 
-          // Lifesteal (skill + equipment + player relic)
-          const totalLifesteal =
+          // Lifesteal (skill + equipment + player relic, hard-capped at 22%)
+          const totalLifesteal = Math.min(
+            0.22,
             (eff.lifestealPct ?? 0) +
-            (actorPerks?.lifestealPct ?? 0) +
-            (actor.faction === 'player' ? ctx.playerRelicMech?.lifestealPct ?? 0 : 0);
+              (actorPerks?.lifestealPct ?? 0) +
+              (actor.faction === 'player' ? ctx.playerRelicMech?.lifestealPct ?? 0 : 0)
+          );
           if (totalLifesteal > 0 && finalDmg > 0 && actor.alive) {
             const healAmt = Math.max(1, Math.round(finalDmg * totalLifesteal));
             actor.hp = Math.min(actor.maxHp, actor.hp + healAmt);
@@ -554,7 +558,7 @@ function applySingleEffect(
             : eff.scalingStat === 'atk'
             ? actorStats.atk
             : target.maxHp;
-        let healAmt = Math.max(3, Math.round(base * eff.power));
+        let healAmt = Math.max(3, Math.round(base * eff.power * 0.62));
         if (target.statuses.some((s) => s.id === 'cursed')) {
           healAmt = Math.max(1, Math.round(healAmt * 0.7));
         }
@@ -572,25 +576,29 @@ function applySingleEffect(
             targetMaxHp: target.maxHp,
           });
         }
-        // Overheal to Shield relic
+        // Overheal to Shield relic (capped at 45% of maxHp total shield per unit)
         if (
           overflow > 0 &&
           target.faction === 'player' &&
           ctx.playerRelicMech &&
           ctx.playerRelicMech.overhealToShieldPct > 0
         ) {
-          const shieldAmt = Math.max(
-            2,
-            Math.round((overflow * ctx.playerRelicMech.overhealToShieldPct) / 100)
+          const maxShield = Math.round(target.maxHp * 0.3);
+          const room = Math.max(0, maxShield - target.shield);
+          const shieldAmt = Math.min(
+            room,
+            Math.max(2, Math.round((overflow * Math.min(30, ctx.playerRelicMech.overhealToShieldPct)) / 100))
           );
-          target.shield += shieldAmt;
-          ctx.events.push({
-            type: 'shield_gain',
-            sourceId: actor.unitId,
-            targetId: target.unitId,
-            amount: shieldAmt,
-            targetShieldAfter: target.shield,
-          });
+          if (shieldAmt > 0) {
+            target.shield += shieldAmt;
+            ctx.events.push({
+              type: 'shield_gain',
+              sourceId: actor.unitId,
+              targetId: target.unitId,
+              amount: shieldAmt,
+              targetShieldAfter: target.shield,
+            });
+          }
         }
       }
       break;
@@ -605,15 +613,19 @@ function applySingleEffect(
             : eff.scalingStat === 'mag'
             ? actorStats.mag
             : target.maxHp;
-        const amt = Math.max(5, Math.round(base * eff.power));
-        target.shield += amt;
-        ctx.events.push({
-          type: 'shield_gain',
-          sourceId: actor.unitId,
-          targetId: target.unitId,
-          amount: amt,
-          targetShieldAfter: target.shield,
-        });
+        const maxShield = Math.round(target.maxHp * 0.3);
+        const room = Math.max(0, maxShield - target.shield);
+        const amt = Math.min(room, Math.max(5, Math.round(base * eff.power * 0.65)));
+        if (amt > 0) {
+          target.shield += amt;
+          ctx.events.push({
+            type: 'shield_gain',
+            sourceId: actor.unitId,
+            targetId: target.unitId,
+            amount: amt,
+            targetShieldAfter: target.shield,
+          });
+        }
       }
       break;
     }
@@ -621,14 +633,23 @@ function applySingleEffect(
     case 'apply_status': {
       const recipients = eff.targetSelf ? [actor] : targets;
       const chance = eff.chance ?? 100;
+      const isDot = eff.statusId === 'burn' || eff.statusId === 'bleed' || eff.statusId === 'poison';
+      const casterPower = isDot ? Math.max(actorStats.atk, actorStats.mag) : undefined;
       for (const target of recipients) {
         if (!target.alive) continue;
         if (!ctx.rng.chance(chance)) continue;
         const existing = target.statuses.find((s) => s.id === eff.statusId);
         if (existing) {
           existing.duration = Math.max(existing.duration, eff.duration);
+          if (casterPower !== undefined) {
+            existing.sourcePower = Math.max(existing.sourcePower ?? 0, casterPower);
+          }
         } else {
-          target.statuses.push({ id: eff.statusId, duration: eff.duration });
+          target.statuses.push({
+            id: eff.statusId,
+            duration: eff.duration,
+            ...(casterPower !== undefined ? { sourcePower: casterPower } : {}),
+          });
         }
         ctx.events.push({
           type: 'status_apply',

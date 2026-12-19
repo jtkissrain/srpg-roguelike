@@ -24,6 +24,7 @@ import {
 } from './registries';
 import { getOfficerRankDef, getRankQuotaForChapter } from '../data/ranks';
 import {
+  computeAggregateRelicBonuses,
   computeUnitStats,
   getClassMaxLevel,
   TIER_MAX_LEVEL,
@@ -534,13 +535,9 @@ export function getSquadMobilityDetails(
     }
   }
 
-  let relicMove = 0;
-  let relicRange = 0;
-  for (const rId of activeRelics) {
-    const mod = relicRegistry.get(rId)?.modifiers;
-    relicMove += mod?.moveRangeBonus ?? 0;
-    relicRange += mod?.attackRangeBonus ?? 0;
-  }
+  const aggRelicMob = computeAggregateRelicBonuses(activeRelics).capped;
+  const relicMove = aggRelicMob.moveRangeBonus;
+  const relicRange = aggRelicMob.attackRangeBonus;
   if (relicMove !== 0) {
     moveRange += relicMove;
     moveBreakdown.push(`遗物机动 +${relicMove}`);
@@ -663,13 +660,12 @@ export function awardUnitXp(
   relicIds: readonly string[] = [],
   equipmentByUid?: Record<string, EquipmentInstance>
 ): { unit: UnitInstance; leveledUp: boolean; readyToPromote: boolean } {
-  let xpBonusPct = 0;
-  for (const rId of relicIds) {
-    xpBonusPct += relicRegistry.get(rId)?.modifiers.xpBonusPct ?? 0;
-  }
+  const xpBonusPct = computeAggregateRelicBonuses(relicIds).capped.xpBonusPct;
   const customXpMult = getCustomDifficultyConfig()?.xpMult ?? 1.0;
   const scaledGain = Math.max(1, Math.round(xpGain * (1 + xpBonusPct / 100) * customXpMult));
 
+  const cls = classRegistry.get(unit.classId);
+  const tier = cls?.tier ?? 1;
   const maxLevel = getClassMaxLevel(unit.classId);
   const wasMax = unit.level >= maxLevel;
   if (wasMax) {
@@ -680,8 +676,8 @@ export function awardUnitXp(
   let nextLevel = unit.level;
   let leveledUp = false;
 
-  while (nextLevel < maxLevel && nextXp >= xpNeededForLevel(nextLevel)) {
-    nextXp -= xpNeededForLevel(nextLevel);
+  while (nextLevel < maxLevel && nextXp >= xpNeededForLevel(nextLevel, tier)) {
+    nextXp -= xpNeededForLevel(nextLevel, tier);
     nextLevel += 1;
     leveledUp = true;
   }
@@ -703,7 +699,6 @@ export function awardUnitXp(
     updated.currentHp = Math.min(newStats.maxHp, updated.currentHp + hpDelta);
   }
 
-  const cls = classRegistry.get(updated.classId);
   const readyToPromote =
     !wasMax && nextLevel >= maxLevel && Boolean(cls && cls.promotionTargets.length > 0);
 

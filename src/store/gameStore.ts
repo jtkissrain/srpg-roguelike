@@ -76,7 +76,7 @@ import {
 import { getOfficerRankDef } from '../data/ranks';
 import { pickCampaignEventForStep } from '../data/events';
 import { ALL_FEATS, createEmptyRunStats, evaluateFeatProgress } from '../data/achievements';
-import { computeUnitStats } from '../engine/statCalculator';
+import { computeAggregateRelicBonuses, computeUnitStats } from '../engine/statCalculator';
 import { SeededRNG } from '../engine/rng';
 import { soundEngine } from '../audio/soundEngine';
 import {
@@ -2392,10 +2392,7 @@ export const useGameStore = create<GameState>()(
 
         const tile = st.tacticalMap.tiles[squad.mapY][squad.mapX];
         const terrain = terrainRegistry.get(tile.terrain);
-        let captureBonusPct = 0;
-        for (const rId of st.relicIds) {
-          captureBonusPct += relicRegistry.get(rId)?.modifiers.captureGoldBonusPct ?? 0;
-        }
+        const captureBonusPct = computeAggregateRelicBonuses(st.relicIds).capped.captureGoldBonusPct;
         const baseGold = tile.captureGold ?? (tile.terrain === 'village' ? 55 : 0);
         const goldGain = Math.round(baseGold * (1 + captureBonusPct / 100));
 
@@ -3130,12 +3127,9 @@ function completeTacticalVictory(
     customCfg?.enabled && typeof customCfg.postBattleHealOverride === 'number'
       ? customCfg.postBattleHealOverride
       : DIFFICULTY_CONFIGS[st.difficulty].postBattleHealPct;
-  let goldBonusPct = 0;
-  for (const rId of st.relicIds) {
-    const r = relicRegistry.get(rId);
-    healPct += r?.modifiers.healAfterBattlePct ?? 0;
-    goldBonusPct += r?.modifiers.goldBonusPct ?? 0;
-  }
+  const aggRelicPost = computeAggregateRelicBonuses(st.relicIds).capped;
+  healPct += aggRelicPost.healAfterBattlePct;
+  const goldBonusPct = aggRelicPost.goldBonusPct;
 
   for (const uid of Object.keys(nextPlayerUnits)) {
     const u = nextPlayerUnits[uid];
