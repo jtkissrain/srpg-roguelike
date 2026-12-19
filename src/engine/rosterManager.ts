@@ -237,36 +237,92 @@ export interface CharacterPreset {
   bio: string;
 }
 
-/** 我方专属中式姓名与背景资料库 */
+/** 我方全女性专属中式姓名与背景资料库（84 名不重名女将，零重复覆盖整局军团） */
 export const CHINESE_PLAYER_PRESETS: CharacterPreset[] = [
   { name: '沈惊鸿', gender: 'female', bio: '出身江南剑门，身法如惊鸿掠影，誓以长剑斩破长夜。' },
-  { name: '谢长风', gender: 'male', bio: '北疆边关旧部校尉，熟谙盾阵与长戟布防。' },
-  { name: '陆昭宁', gender: 'female', bio: '将门之后，临危不乱，擅以精准箭术压制敌方后阵。' },
-  { name: '顾明渊', gender: 'male', bio: '博通兵法与秘术的落魄书生，投笔从戎以火法焚敌。' },
-  { name: '白玉京', gender: 'male', bio: '孤高剑客，剑锋所指无坚不摧，曾独守残桥三日。' },
+  { name: '谢清漪', gender: 'female', bio: '北疆边关将门之女，熟谙重盾布防与长戟列阵。' },
+  { name: '陆昭宁', gender: 'female', bio: '关中名门之后，临危不乱，擅以精准箭术压制敌方后阵。' },
+  { name: '顾疏影', gender: 'female', bio: '博通兵法与秘术的才女，弃笔从戎以烈焰焚敌。' },
+  { name: '白芷兰', gender: 'female', bio: '冷峻孤高的寒刃剑姬，曾独守残桥拒敌三日不退。' },
   { name: '燕无双', gender: 'female', bio: '铁骑世家传人，纵马冲阵时气势如雷霆万钧。' },
   { name: '江晚晴', gender: 'female', bio: '医家传人兼修圣光祷言，总在血战最烈处救死扶伤。' },
-  { name: '霍去病', gender: 'male', bio: '少年骁骑，善千里奔袭直捣敌军中军大帐。' },
-  { name: '楚云歌', gender: 'female', bio: '幽谷游侠，黑羽长弓百步穿杨，从无虚发。' },
-  { name: '萧寒衣', gender: 'male', bio: '身披玄铁重甲的沉默卫士，以血肉之躯筑起不破城墙。' },
-  { name: '秦明月', gender: 'female', bio: '冷峻果决的审判圣女，专以圣焰净化不死军团。' },
-  { name: '温如玉', gender: 'male', bio: '温润如玉的军中司祭，危难之际总能稳住军心。' },
-  { name: '傅青书', gender: 'male', bio: '精研咒印与古籍的秘术师，擅长以诅咒瓦解强敌。' },
-  { name: '程灵素', gender: 'female', bio: '通晓百草与圣愈秘法的医女，令小队续航倍增。' },
+  { name: '霍青桐', gender: 'female', bio: '朔风轻骑女将，善千里奔袭直捣敌军中军大帐。' },
+  { name: '楚云歌', gender: 'female', bio: '幽谷游侠，黑羽长弓百步穿杨，箭无虚发。' },
+  { name: '萧寒玉', gender: 'female', bio: '身披玄铁重甲的沉默女卫，以坚盾筑起不破城墙。' },
+  { name: '秦明月', gender: 'female', bio: '果决凛然的审判圣女，专以圣焰净化不死军团。' },
+  { name: '温素问', gender: 'female', bio: '温润如玉的军中女司祭，危难之际总能稳住军心。' },
+  { name: '傅青霜', gender: 'female', bio: '精研咒印与古籍的秘术师，擅长以诅咒瓦解强敌。' },
+  { name: '程灵素', gender: 'female', bio: '通晓百草与圣愈秘法的医女，令战团续航倍增。' },
   { name: '凌霜华', gender: 'female', bio: '雪原弓弩名手，绞盘重弩可洞穿最厚重的铁甲。' },
-  { name: '韩牧野', gender: 'male', bio: '老练的雇佣军统领，手持重戟专破敌方骑兵冲锋。' },
+  { name: '韩映雪', gender: 'female', bio: '身经百战的女佣兵统领，手持重戟专破敌方骑兵冲锋。' },
   { name: '唐婉清', gender: 'female', bio: '出身机巧世家，善用连弩与伏击战术击溃敌军。' },
   { name: '柳如烟', gender: 'female', bio: '掌控余烬之火的流浪炎术士，烈焰之下重甲尽熔。' },
-  { name: '赵子龙', gender: 'male', bio: '银甲白马的常胜枪将，七进七出护卫全军周全。' },
-  { name: '司徒烈', gender: 'male', bio: '力大无穷的破城猛士，挥舞战锤粉碎一切盾墙。' },
-  { name: '上官仪', gender: 'female', bio: '礼法世家出身的骑士团参谋，严谨而重信义。' },
-  { name: '周伯通', gender: 'male', bio: '性情洒脱的江湖老剑客，反击剑法出神入化。' },
+  { name: '赵云舒', gender: 'female', bio: '银甲白马的常胜女枪将，七进七出护卫全军周全。' },
+  { name: '司徒岚', gender: 'female', bio: '天生神力的破城女战将，挥舞重刃粉碎一切盾墙。' },
+  { name: '上官仪', gender: 'female', bio: '礼法世家出身的骑士团女参谋，严谨而重信义。' },
+  { name: '周疏桐', gender: 'female', bio: '性情洒脱的江湖女剑客，反击剑法出神入化。' },
   { name: '南宫婉', gender: 'female', bio: '圣堂高阶修女，祷词如晨光驱散血月阴霾。' },
-  { name: '段誉之', gender: 'male', bio: '身手矫健的轻步兵，总能险之又险避开致命斩击。' },
-  { name: '孟青阳', gender: 'male', bio: '黑石关守城老兵，盾牌上的每道划痕都是勋章。' },
+  { name: '段语嫣', gender: 'female', bio: '身手矫健的轻步兵女将，总能险之又险避开致命斩击。' },
+  { name: '孟凝霜', gender: 'female', bio: '黑石关守城女老兵，盾牌上的每道划痕都是勋章。' },
   { name: '苏清澜', gender: 'female', bio: '寒江渡口走出的女枪骑，枪出如龙破阵无双。' },
-  { name: '魏无忌', gender: 'male', bio: '礼贤下士的游侠领袖，麾下战团号令如一。' },
-  { name: '姜子牙', gender: 'male', bio: '白发谋士，精通元素奥秘与阵法调度。' },
+  { name: '魏知微', gender: 'female', bio: '礼贤下士的游侠女首领，麾下战团号令如一。' },
+  { name: '姜玉衡', gender: 'female', bio: '聪慧过人的军中谋女，精通元素奥秘与阵法调度。' },
+  { name: '沈南枝', gender: 'female', bio: '南境林海出身的女斥候，善在密林中布设致命伏击。' },
+  { name: '谢流萤', gender: 'female', bio: '夜战成名的星辉法师，指尖流火照亮漆黑战场。' },
+  { name: '陆知许', gender: 'female', bio: '镇守关隘的铁甲女旗手，誓死不让战旗倒下。' },
+  { name: '顾轻舟', gender: 'female', bio: '江畔水师旧部女骑手，渡河突袭快若惊雷。' },
+  { name: '白露霜', gender: 'female', bio: '北境寒霜弓手，极寒风雪中仍能精准命中百步目标。' },
+  { name: '苏挽月', gender: 'female', bio: '月下独舞的弯刀女剑士，身姿轻盈却杀气凛然。' },
+  { name: '江语冰', gender: 'female', bio: '冷静沉着的冰霜秘术师，以寒咒锁死敌军前排。' },
+  { name: '楚听澜', gender: 'female', bio: '东海旧港出身的女长戟兵，稳如礁石不可撼动。' },
+  { name: '秦画屏', gender: 'female', bio: '名门闺秀投身军旅，以精妙连弩守卫商道平安。' },
+  { name: '温玉蝉', gender: 'female', bio: '轻功卓越的女游侠，专司绕后点杀敌方脆皮法师。' },
+  { name: '傅晚照', gender: 'female', bio: '黄昏古堡的守夜女骑士，长枪所指敌阵溃散。' },
+  { name: '程知夏', gender: 'female', bio: '烈日炎法学徒，以炽热火雨灼烧成片敌军。' },
+  { name: '凌寒烟', gender: 'female', bio: '霜狼隘口走出的重甲女卫，盾撞之力撼动山岳。' },
+  { name: '唐青瓷', gender: 'female', bio: '工坊女匠师兼弩手，亲手改良的钢弩威力惊人。' },
+  { name: '柳扶疏', gender: 'female', bio: '山林草药世家出身，随军施展圣愈之风挽救伤员。' },
+  { name: '萧画眉', gender: 'female', bio: '英姿飒爽的轻骑女校尉，冲锋陷阵总在最前。' },
+  { name: '花辞树', gender: 'female', bio: '落花剑派传人，双剑交错间令强敌无从招架。' },
+  { name: '花锦瑟', gender: 'female', bio: '以琴音配合圣堂祷文鼓舞士气的军中祭司。' },
+  { name: '韩霜降', gender: 'female', bio: '秋末雪原成名的猎鹰女射手，专克敌方重骑。' },
+  { name: '孟惊蛰', gender: 'female', bio: '雷厉风行的女突击手，总在开战瞬间撕破防线。' },
+  { name: '裴若兰', gender: 'female', bio: '幽兰般沉静的重甲圣卫，以生命守护身旁同袍。' },
+  { name: '裴初见', gender: 'female', bio: '年少成名的女铁骑，长枪直刺敌将面门毫不手软。' },
+  { name: '叶采薇', gender: 'female', bio: '曾游历四方的治愈修女，仁心与勇毅并存。' },
+  { name: '叶星遥', gender: 'female', bio: '观星塔秘术女学者，能召唤星落秘焰覆盖敌阵。' },
+  { name: '叶枕书', gender: 'female', bio: '博览古战史的军团书记官，亲自持剑上阵指挥。' },
+  { name: '林听雨', gender: 'female', bio: '雨夜伏击从未失手的神弩女将，沉稳如水。' },
+  { name: '林暮雪', gender: 'female', bio: '长居北境雪原的女重骑，风雪之中势不可挡。' },
+  { name: '陆清欢', gender: 'female', bio: '爽朗豪迈的女戟士，以大开大合的戟法横扫千军。' },
+  { name: '陆寒酥', gender: 'female', bio: '精于防守反击的女盾士，常于绝境中反败为胜。' },
+  { name: '沈辞忧', gender: 'female', bio: '温婉坚毅的圣堂医女，总能及时驱散致命诅咒。' },
+  { name: '沈暮雪', gender: 'female', bio: '雪夜单骑破敌营的女先锋，令血月叛军闻风丧胆。' },
+  { name: '楚明瑟', gender: 'female', bio: '擅长远程精准狙杀的女弓手，眼神锐利如鹰。' },
+  { name: '楚云岫', gender: 'female', bio: '隐居山谷的秘法女术士，为守护黎民毅然出山。' },
+  { name: '顾秋水', gender: 'female', bio: '剑光如秋水寒霜的女剑圣门徒，连斩迅捷无匹。' },
+  { name: '顾烟波', gender: 'female', bio: '烟波浩渺水乡出身的女轻骑，机动灵巧难以捉摸。' },
+  { name: '白栖梧', gender: 'female', bio: '凤栖梧桐般高洁的圣堂女审判官，圣光灼魔。' },
+  { name: '白清商', gender: 'female', bio: '精研咒法与星象的秘术女导师，法力深不可测。' },
+  { name: '苏锦书', gender: 'female', bio: '商队护卫出身的女刀客，实战经验老道沉稳。' },
+  { name: '苏疏桐', gender: 'female', bio: '出身边城卫所的女重甲兵，铁盾所向坚不可摧。' },
+  { name: '谢宛清', gender: 'female', bio: '举止优雅的贵族女骑士，冲阵时却凌厉非凡。' },
+  { name: '谢琼华', gender: 'female', bio: '佩带祖传长弓的边疆女猎手，百发百中。' },
+  { name: '秦语冰', gender: 'female', bio: '沉默冷静的秘术女战将，以炽焰熔解敌方堡垒。' },
+  { name: '程素心', gender: 'female', bio: '慈悲济世的圣光修女，只要她在便无人轻易倒下。' },
+  { name: '程月明', gender: 'female', bio: '月夜巡防的铁誓女斥候，轻步迅捷洞悉敌情。' },
+  { name: '凌若虚', gender: 'female', bio: '身形灵动的女剑舞者，闪避如风反击致命。' },
+  { name: '凌霄雪', gender: 'female', bio: '立誓光复故土的女龙骑，战旗高扬士气如虹。' },
+  { name: '唐疏梅', gender: 'female', bio: '寒梅傲雪般坚韧的女弩手，越是逆境越发沉着。' },
+  { name: '柳轻眉', gender: 'female', bio: '箭术精妙的女游侠，善用连射压制敌方阵线。' },
+  { name: '柳依依', gender: 'female', bio: '看似柔弱实则法力惊人的女术士，咒印百试百灵。' },
+  { name: '萧静姝', gender: 'female', bio: '镇静自若的盾墙女卫，替全队挡下无数箭雨。' },
+  { name: '萧映月', gender: 'female', bio: '银甲映月的女圣骑，攻守兼备堪称军中楷模。' },
+  { name: '花未眠', gender: 'female', bio: '彻夜守望营地的女枪兵，从未让夜袭得逞。' },
+  { name: '花映月', gender: 'female', bio: '擅长圣焰净化的女祭司，驱暗迎光永不退缩。' },
+  { name: '韩青黛', gender: 'female', bio: '出身书香门第的女法师，以典籍奥术焚尽强敌。' },
+  { name: '孟听荷', gender: 'female', bio: '江南水乡女剑士，剑势连绵不绝如骤雨打荷。' },
+  { name: '温婉仪', gender: 'female', bio: '端庄沉稳的女骑士队长，善于鼓舞士气协同作战。' },
 ];
 
 /** 敌方专属西幻世界观译名资料库 */
@@ -313,6 +369,8 @@ export function createUnitInstance(
     seedIndex?: number;
     bonusStats?: Partial<BaseStats>;
     isProtagonist?: boolean;
+    /** Optional set of already-used names in current roster/batch to prevent duplicate names */
+    usedNames?: ReadonlySet<string>;
   }
 ): UnitInstance {
   const cls = classRegistry.getOrThrow(classId);
@@ -320,7 +378,26 @@ export function createUnitInstance(
   const faction: Faction = options?.faction ?? (cls.enemyOnly ? 'enemy' : 'player');
   const pool = faction === 'enemy' ? WESTERN_ENEMY_PRESETS : CHINESE_PLAYER_PRESETS;
   const presetIdx = options?.seedIndex ?? unitSeq;
-  const preset = pool[Math.abs(presetIdx) % pool.length];
+
+  // Prefer unused names when usedNames is provided (zero duplicate player names!)
+  let preset = pool[Math.abs(presetIdx) % pool.length];
+  if (options?.usedNames && options.usedNames.size > 0 && !options.name) {
+    const unused = pool.filter((p) => !options.usedNames!.has(p.name));
+    if (unused.length > 0) {
+      preset = unused[Math.abs(presetIdx) % unused.length];
+    }
+  }
+  let resolvedName = options?.name ?? preset.name;
+  if (faction === 'player' && options?.usedNames && options.usedNames.has(resolvedName) && !options.name) {
+    // Fallback suffix only if all 84 unique names are exhausted
+    const suffixes = ['·二', '·三', '·四', '·五', '·六'];
+    for (const sfx of suffixes) {
+      if (!options.usedNames.has(`${resolvedName}${sfx}`)) {
+        resolvedName = `${resolvedName}${sfx}`;
+        break;
+      }
+    }
+  }
 
   // Player units obey 20/40/60 tier promotion caps; enemy units may freely exceed tier caps via custom levelOffset / Endless!
   const maxLvl = faction === 'enemy' ? 250 : getClassMaxLevel(classId);
@@ -328,8 +405,8 @@ export function createUnitInstance(
 
   const temp: UnitInstance = {
     id,
-    name: options?.name ?? preset.name,
-    gender: options?.gender ?? preset.gender,
+    name: resolvedName,
+    gender: faction === 'player' ? 'female' : (options?.gender ?? preset.gender),
     bio: options?.bio ?? preset.bio,
     classId,
     level: clampedLevel,

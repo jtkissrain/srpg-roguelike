@@ -89,6 +89,7 @@ export const TacticalView: React.FC = () => {
   const setInspectedUnitId = useGameStore((s) => s.setInspectedUnitId);
 
   const mapCanvasRef = useRef<TacticalMapCanvasHandle | null>(null);
+  const mapAreaRef = useRef<HTMLDivElement | null>(null);
   const [hoveredTile, setHoveredTile] = useState<{ x: number; y: number } | null>(null);
   const [cameraVp, setCameraVp] = useState<CameraViewportInfo | null>(null);
   const [showLogDrawer, setShowLogDrawer] = useState(false);
@@ -97,6 +98,21 @@ export const TacticalView: React.FC = () => {
   useEffect(() => {
     setBallistaAimMode(false);
   }, [selectedSquadId, tacticalMap?.turn]);
+
+  // Quick Spacebar shortcut to confirm Wait for selected moved squad
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== ' ' || !tacticalMap || tacticalMap.phase !== 'player' || activeBattleResult) return;
+      if (!selectedSquadId) return;
+      const sq = squads.find((s) => s.id === selectedSquadId);
+      if (sq && sq.faction === 'player' && !sq.hasActed && (sq.hasMoved || pendingMoveUndo?.squadId === sq.id)) {
+        e.preventDefault();
+        waitSelectedSquad();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [tacticalMap, activeBattleResult, selectedSquadId, squads, pendingMoveUndo, waitSelectedSquad]);
 
   // Auto-fade Japanese SRPG phase banner
   useEffect(() => {
@@ -306,11 +322,20 @@ export const TacticalView: React.FC = () => {
       return;
     }
 
-    // 2. Clicking a player squad selects it
+    // 2. Clicking a player squad selects it (clicking the already-moved squad a second time confirms Wait!)
     const clickedPlayer = deployedPlayerSquads.find(
       (p) => p.mapX === x && p.mapY === y && getSquadHpSummary(p, allUnitsById, relicIds).aliveCount > 0
     );
     if (clickedPlayer) {
+      if (
+        selectedSquad &&
+        clickedPlayer.id === selectedSquad.id &&
+        pendingMoveUndo?.squadId === clickedPlayer.id &&
+        !clickedPlayer.hasActed
+      ) {
+        waitSelectedSquad();
+        return;
+      }
       selectSquad(clickedPlayer.id);
       return;
     }
@@ -475,7 +500,7 @@ export const TacticalView: React.FC = () => {
       </header>
 
       {/* Full-Bleed Big-Map Battlefield Area */}
-      <div className="flex-1 relative overflow-hidden">
+      <div ref={mapAreaRef} className="flex-1 relative overflow-hidden">
         <TacticalMapCanvas
           ref={mapCanvasRef}
           map={tacticalMap}
@@ -650,89 +675,113 @@ export const TacticalView: React.FC = () => {
           </div>
         )}
 
-        {/* Floating Japanese SRPG Command Menu (Bottom-Center when Player Squad Selected) */}
+        {/* Classic Japanese SRPG Floating Command Menu — Positioned right beside the selected squad! */}
         {!isDeployPhase &&
           tacticalMap.phase === 'player' &&
           selectedSquad &&
           selectedSquad.faction === 'player' &&
-          !selectedSquad.hasActed && (
-            <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-20 panel-parchment rounded-lg px-3.5 py-2 shadow-2xl border border-[#d4af37]/70 flex items-center gap-2">
-              <span className="text-xs font-bold text-[#fde68a] pr-2 border-r border-white/15">
-                {selectedSquad.name}
-              </span>
-              {canCaptureNow && (
-                <button
-                  onClick={captureWithSelectedSquad}
-                  className="btn-gold px-3.5 py-1.5 rounded text-xs font-bold flex items-center gap-1 cursor-pointer animate-pulse"
-                >
-                  <Flag className="w-3.5 h-3.5" />
-                  <span>占领据点</span>
-                </button>
-              )}
-              {interactableFeature && (
-                <button
-                  onClick={interactFeatureWithSelectedSquad}
-                  className="btn-gold px-3.5 py-1.5 rounded text-xs font-bold flex items-center gap-1 cursor-pointer animate-pulse"
-                >
-                  <Crosshair className="w-3.5 h-3.5" />
-                  <span>
-                    {interactableFeature.type === 'treasure_chest'
-                      ? '开启宝箱'
-                      : interactableFeature.type === 'enemy_barracks'
-                      ? '摧毁敌军兵营'
-                      : '夺取弩炮台'}
-                  </span>
-                </button>
-              )}
-              {ballistaTargetSquadIds.size > 0 && (
-                <button
-                  onClick={() => setBallistaAimMode((v) => !v)}
-                  className={`px-3 py-1.5 rounded text-xs font-bold flex items-center gap-1 cursor-pointer border ${
-                    ballistaAimMode
-                      ? 'bg-[#b45309] border-[#fde047] text-[#fef9c3]'
-                      : 'btn-iron border-[#fbbf24]/70 text-[#fde68a]'
-                  }`}
-                  title="点击带有金色瞄准环的敌军战团，直接发射 24% 最大生命值的远程无反击齐射！"
-                >
-                  <Crosshair className="w-3.5 h-3.5" />
-                  <span>
-                    {ballistaAimMode
-                      ? `请点击金环目标 (${ballistaTargetSquadIds.size})`
-                      : `弩炮齐射 (${ballistaTargetSquadIds.size})`}
-                  </span>
-                </button>
-              )}
-              {attackableSquadIds.size > 0 && (
-                <span className="text-[11px] text-[#fca5a5] font-semibold px-1.5 flex items-center gap-1">
-                  <Crosshair className="w-3.5 h-3.5 text-[#f87171]" />
-                  <span>点击红格敌军接战 ({attackableSquadIds.size})</span>
-                </span>
-              )}
-              <button
-                onClick={waitSelectedSquad}
-                className="btn-gold px-3.5 py-1.5 rounded text-xs font-bold cursor-pointer"
+          !selectedSquad.hasActed &&
+          (() => {
+            const areaW = mapAreaRef.current?.clientWidth ?? window.innerWidth;
+            const areaH = mapAreaRef.current?.clientHeight ?? window.innerHeight - 60;
+            const menuW = 178;
+            const menuEstH = 190;
+            let left = Math.round(areaW / 2 - menuW / 2);
+            let top = Math.round(areaH - menuEstH - 20);
+            if (cameraVp && cameraVp.viewW > 0 && cameraVp.viewH > 0) {
+              const sqPxX = ((selectedSquad.mapX + 0.5 - cameraVp.viewX) / cameraVp.viewW) * areaW;
+              const sqPxY = ((selectedSquad.mapY + 0.5 - cameraVp.viewY) / cameraVp.viewH) * areaH;
+              const preferRight = sqPxX + 48 + menuW <= areaW - 14;
+              left = preferRight ? sqPxX + 46 : sqPxX - menuW - 46;
+              left = Math.max(12, Math.min(areaW - menuW - 12, Math.round(left)));
+              top = Math.max(12, Math.min(areaH - menuEstH - 12, Math.round(sqPxY - 46)));
+            }
+            const isUndoable = Boolean(
+              pendingMoveUndo && pendingMoveUndo.squadId === selectedSquad.id
+            );
+            return (
+              <div
+                style={{ left, top, width: menuW }}
+                className="absolute z-20 panel-parchment rounded-lg p-2 shadow-2xl border border-[#d4af37]/80 flex flex-col gap-1.5"
               >
-                确认待机
-              </button>
-              {pendingMoveUndo && pendingMoveUndo.squadId === selectedSquad.id ? (
+                <div className="text-[11px] font-bold text-[#fde68a] px-1.5 pb-1 border-b border-white/15 truncate flex items-center justify-between gap-1">
+                  <span className="truncate">{selectedSquad.name}</span>
+                  <span className="text-[9px] text-[#a8997e] shrink-0">行动</span>
+                </div>
+                {attackableSquadIds.size > 0 && (
+                  <div className="text-[10px] text-[#fecaca] bg-[#4a1515]/80 border border-[#f87171]/45 rounded px-2 py-1 flex items-center gap-1 font-semibold">
+                    <Crosshair className="w-3 h-3 text-[#f87171] shrink-0" />
+                    <span>点红格敌军进攻 ({attackableSquadIds.size})</span>
+                  </div>
+                )}
+                {canCaptureNow && (
+                  <button
+                    onClick={captureWithSelectedSquad}
+                    className="btn-gold w-full px-2.5 py-1.5 rounded text-xs font-bold flex items-center justify-center gap-1 cursor-pointer animate-pulse"
+                  >
+                    <Flag className="w-3.5 h-3.5" />
+                    <span>占领据点</span>
+                  </button>
+                )}
+                {interactableFeature && (
+                  <button
+                    onClick={interactFeatureWithSelectedSquad}
+                    className="btn-gold w-full px-2.5 py-1.5 rounded text-xs font-bold flex items-center justify-center gap-1 cursor-pointer animate-pulse"
+                  >
+                    <Crosshair className="w-3.5 h-3.5" />
+                    <span>
+                      {interactableFeature.type === 'treasure_chest'
+                        ? '开启宝箱'
+                        : interactableFeature.type === 'enemy_barracks'
+                        ? '摧毁敌军兵营'
+                        : '夺取弩炮台'}
+                    </span>
+                  </button>
+                )}
+                {ballistaTargetSquadIds.size > 0 && (
+                  <button
+                    onClick={() => setBallistaAimMode((v) => !v)}
+                    className={`w-full px-2.5 py-1.5 rounded text-xs font-bold flex items-center justify-center gap-1 cursor-pointer border ${
+                      ballistaAimMode
+                        ? 'bg-[#b45309] border-[#fde047] text-[#fef9c3]'
+                        : 'btn-iron border-[#fbbf24]/70 text-[#fde68a]'
+                    }`}
+                  >
+                    <Crosshair className="w-3.5 h-3.5" />
+                    <span>
+                      {ballistaAimMode
+                        ? `点金环开火 (${ballistaTargetSquadIds.size})`
+                        : `弩炮齐射 (${ballistaTargetSquadIds.size})`}
+                    </span>
+                  </button>
+                )}
                 <button
-                  onClick={undoSelectedSquadMove}
-                  className="btn-crimson px-3 py-1.5 rounded text-xs font-bold flex items-center gap-1 cursor-pointer"
-                  title="撤回至移动前原位（也可按鼠标右键或 Esc）"
+                  onClick={waitSelectedSquad}
+                  className="btn-gold w-full px-2.5 py-1.5 rounded text-xs font-bold cursor-pointer"
+                  title="结束本队行动（快捷键：空格键，或再次点击本队棋子）"
                 >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  <span>撤回原位</span>
+                  待机 (空格)
                 </button>
-              ) : (
-                <button
-                  onClick={() => selectSquad(null)}
-                  className="btn-iron px-2.5 py-1.5 rounded text-xs text-[#a8997e] cursor-pointer"
-                >
-                  取消
-                </button>
-              )}
-            </div>
-          )}
+                {isUndoable ? (
+                  <button
+                    onClick={undoSelectedSquadMove}
+                    className="btn-crimson w-full px-2.5 py-1.5 rounded text-xs font-bold flex items-center justify-center gap-1 cursor-pointer"
+                    title="撤回至移动前原位（也可按鼠标右键或 Esc）"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>撤回原位 (右键)</span>
+                  </button>
+                ) : (
+                  <button
+                    onClick={() => selectSquad(null)}
+                    className="btn-iron w-full px-2.5 py-1 rounded text-[11px] text-[#a8997e] cursor-pointer"
+                  >
+                    取消选中
+                  </button>
+                )}
+              </div>
+            );
+          })()}
 
         {/* Bottom-Left Japanese SRPG Unit Info & 3x3 Formation Window */}
         {inspectedSquad && (

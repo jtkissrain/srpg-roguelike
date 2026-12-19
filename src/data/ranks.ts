@@ -91,8 +91,8 @@ export function getOfficerRankDef(rankId?: OfficerRankId): OfficerRankDef {
 }
 
 /**
- * Progressive Officer Commission Quotas by Chapter (Ch.1..6 + Endless Ch.7+):
- * Unranked is unlimited; higher ranks unlock step-by-step up to 2 Grand Generals in Endless!
+ * Progressive Officer Commission Quotas by Chapter (Ch.1..12 + Endless Ch.13+):
+ * Unranked is unlimited; higher ranks unlock step-by-step from Ch.1 through Ch.12 & Endless!
  */
 export function getRankQuotaForChapter(rankId: OfficerRankId, chapter: number): number {
   const ch = Math.max(1, chapter);
@@ -104,12 +104,12 @@ export function getRankQuotaForChapter(rankId: OfficerRankId, chapter: number): 
     case 'captain':
       return ch >= 4 ? 4 : ch === 3 ? 3 : ch === 2 ? 2 : 0;
     case 'commandant':
-      return ch >= 5 ? 3 : ch === 4 ? 2 : ch === 3 ? 1 : 0;
+      return ch >= 7 ? 4 : ch >= 5 ? 3 : ch === 4 ? 2 : ch === 3 ? 1 : 0;
     case 'deputy_general':
-      return ch >= 7 ? 3 : ch >= 5 ? 2 : ch === 4 ? 1 : 0;
+      return ch >= 10 ? 4 : ch >= 7 ? 3 : ch >= 5 ? 2 : ch === 4 ? 1 : 0;
     case 'garrison_general':
-      return ch >= 6 ? 2 : ch === 5 ? 1 : 0;
+      return ch >= 10 ? 4 : ch >= 8 ? 3 : ch >= 6 ? 2 : ch === 5 ? 1 : 0;
     case 'grand_general':
-      return ch >= 8 ? 2 : ch >= 6 ? 1 : 0;
+      return ch >= 12 ? 3 : ch >= 9 ? 2 : ch >= 6 ? 1 : 0;
   }
 }

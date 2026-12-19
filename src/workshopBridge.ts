@@ -2,12 +2,12 @@
 // ============================================================================
 // Public Optional Bridge for Local-Only Data Workshop (src/workshopBridge.ts)
 //
-// How GitHub isolation works:
-// - The local workshop lives in `src/local-workshop/` which is listed in `.gitignore`.
-// - Vite resolves `import.meta.glob('./local-workshop/index.ts', { eager: true })`:
-//     * Locally (folder exists): loads full Workshop UI + permanent mods + disk asset API!
-//     * On GitHub / clean clone (folder absent): resolves to `{}` with ZERO build errors
-//       and cleanly hides all Data Workshop UI buttons!
+// How GitHub + Local Workshop Publishing works:
+// - The editing UI lives in `src/local-workshop/` (in `.gitignore`, never pushed).
+// - All saved data edits (Difficulty Curves, Custom Stages, Classes, Skills,
+//   Relics, Starter Heroes) are written to Git-tracked `src/data/workshopOverrides.json`.
+// - On GitHub / Vercel (where `src/local-workshop/` is absent), the game imports
+//   `workshopOverrides.json` and applies every published modification automatically!
 // ============================================================================
 
 import type React from 'react';
@@ -20,6 +20,18 @@ import type {
   SkillDef,
   UnitGender,
 } from './engine/types';
+import {
+  classRegistry,
+  customStageRegistry,
+  relicRegistry,
+  setCustomDifficultyConfig,
+  skillRegistry,
+} from './engine/registries';
+import { ALL_CLASSES } from './data/classes';
+import { ALL_SKILLS } from './data/skills';
+import { ALL_RELICS } from './data/relics';
+import { ALL_CUSTOM_STAGES } from './data/stages';
+import bakedOverridesRaw from './data/workshopOverrides.json';
 
 export interface StarterHeroOverride {
   unitId: string;
@@ -44,7 +56,7 @@ export interface PermanentModsData {
 interface LocalWorkshopModule {
   DataWorkshopModal: React.FC;
   createEmptyPermanentMods: () => PermanentModsData;
-  loadPermanentMods: () => PermanentModsData;
+  loadPermanentMods: (bakedDefault?: PermanentModsData) => PermanentModsData;
   savePermanentMods: (mods: PermanentModsData) => void;
   applyPermanentModsToRegistries: (mods: PermanentModsData) => void;
 }
@@ -59,6 +71,26 @@ export const isLocalWorkshopAvailable: boolean = Boolean(localImpl);
 
 export const LocalWorkshopModal: React.FC | null = localImpl?.DataWorkshopModal ?? null;
 
+function normalizeModsData(raw: Partial<PermanentModsData> | null | undefined): PermanentModsData {
+  const parsed = raw ?? {};
+  return {
+    version: 1,
+    customStages: Array.isArray(parsed.customStages) ? parsed.customStages : [],
+    customClasses: Array.isArray(parsed.customClasses) ? parsed.customClasses : [],
+    customSkills: Array.isArray(parsed.customSkills) ? parsed.customSkills : [],
+    customRelics: Array.isArray(parsed.customRelics) ? parsed.customRelics : [],
+    starterHeroOverrides:
+      parsed.starterHeroOverrides && typeof parsed.starterHeroOverrides === 'object'
+        ? parsed.starterHeroOverrides
+        : {},
+    ...(parsed.customDifficulty ? { customDifficulty: parsed.customDifficulty } : {}),
+  };
+}
+
+export function getBakedWorkshopOverrides(): PermanentModsData {
+  return normalizeModsData(bakedOverridesRaw as Partial<PermanentModsData>);
+}
+
 export function createEmptyPermanentMods(): PermanentModsData {
   if (localImpl) return localImpl.createEmptyPermanentMods();
   return {
@@ -72,8 +104,9 @@ export function createEmptyPermanentMods(): PermanentModsData {
 }
 
 export function loadPermanentMods(): PermanentModsData {
-  if (localImpl) return localImpl.loadPermanentMods();
-  return createEmptyPermanentMods();
+  const baked = getBakedWorkshopOverrides();
+  if (localImpl) return localImpl.loadPermanentMods(baked);
+  return baked;
 }
 
 export function savePermanentMods(mods: PermanentModsData): void {
@@ -81,5 +114,26 @@ export function savePermanentMods(mods: PermanentModsData): void {
 }
 
 export function applyPermanentModsToRegistries(mods: PermanentModsData): void {
-  if (localImpl) localImpl.applyPermanentModsToRegistries(mods);
+  if (localImpl) {
+    localImpl.applyPermanentModsToRegistries(mods);
+    return;
+  }
+  // Public GitHub/Vercel runtime: still apply baked `src/data/workshopOverrides.json`!
+  skillRegistry.clear();
+  skillRegistry.registerMany(ALL_SKILLS);
+  skillRegistry.registerMany(mods.customSkills);
+
+  classRegistry.clear();
+  classRegistry.registerMany(ALL_CLASSES);
+  classRegistry.registerMany(mods.customClasses);
+
+  relicRegistry.clear();
+  relicRegistry.registerMany(ALL_RELICS);
+  relicRegistry.registerMany(mods.customRelics);
+
+  customStageRegistry.clear();
+  customStageRegistry.registerMany(ALL_CUSTOM_STAGES);
+  customStageRegistry.registerMany(mods.customStages);
+
+  setCustomDifficultyConfig(mods.customDifficulty ?? null);
 }

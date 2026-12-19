@@ -1137,6 +1137,8 @@ export const useGameStore = create<GameState>()(
           return maxT;
         };
 
+        const existingNames = new Set(Object.values(st.units).map((u) => u.name));
+
         if (step.type === 'interlude_choice') {
           if (interludePick === 'merchant') {
             const offers = generateShopOffers(
@@ -1144,7 +1146,8 @@ export const useGameStore = create<GameState>()(
               step.seed,
               st.relicIds,
               step.index,
-              getPlayerMaxTier()
+              getPlayerMaxTier(),
+              existingNames
             );
             set({ screen: 'merchant', activeStepIndex: idx, shopOffers: offers });
           } else {
@@ -1162,7 +1165,8 @@ export const useGameStore = create<GameState>()(
               step.seed,
               st.relicIds,
               step.index,
-              getPlayerMaxTier()
+              getPlayerMaxTier(),
+              existingNames
             );
             set({ screen: 'merchant', activeStepIndex: idx, shopOffers: offers });
           }
@@ -1236,7 +1240,8 @@ export const useGameStore = create<GameState>()(
             currStep.seed,
             st.relicIds,
             currStep.index,
-            maxT
+            maxT,
+            new Set(Object.values(nextUnits).map((u) => u.name))
           );
           set({
             units: nextUnits,
@@ -1282,7 +1287,8 @@ export const useGameStore = create<GameState>()(
             currStep.seed,
             st.relicIds,
             currStep.index,
-            maxT
+            maxT,
+            new Set(Object.values(nextUnits).map((u) => u.name))
           );
           set({
             units: nextUnits,
@@ -1496,12 +1502,14 @@ export const useGameStore = create<GameState>()(
             const cls = rng.pick(pool.length > 0 ? pool : playable);
             const startLv =
               targetTier === 3 ? Math.min(30, 3 + (st.act - 8) * 5) : targetTier === 2 ? Math.min(30, 3 + (st.act - 4) * 7) : Math.min(18, 2 + (st.act - 1) * 6);
+            const existingNames = new Set(Object.values(nextUnits).map((u) => u.name));
             const vet = createUnitInstance(cls.id, startLv, {
               faction: 'player',
               seedIndex: rng.int(1, 500),
+              usedNames: existingNames,
             });
             nextUnits[vet.id] = vet;
-            outcome = `猛将投效！【${cls.tier}阶 · ${cls.name}】${vet.name}（Lv.${vet.level}）已加入我军预备营！`;
+            outcome = `女杰投效！【${cls.tier}阶 · ${cls.name}】${vet.name}（Lv.${vet.level}）已加入我军预备营！`;
             break;
           }
           case 'gamble_treasure': {
@@ -2451,6 +2459,7 @@ export const useGameStore = create<GameState>()(
           pendingMoveUndo: null,
           toastMessage: logMsg,
         });
+        maybeAutoEndPlayerTurn(get);
       },
 
       interactFeatureWithSelectedSquad: () => {
@@ -2545,6 +2554,7 @@ export const useGameStore = create<GameState>()(
           },
           toastMessage: logMsg,
         });
+        if (!keepSelected) maybeAutoEndPlayerTurn(get);
       },
 
       fireBallistaAtEnemy: (targetSquadId) => {
@@ -2619,6 +2629,7 @@ export const useGameStore = create<GameState>()(
           runStats: nextStatsAfterBallista,
           toastMessage: logMsg,
         });
+        maybeAutoEndPlayerTurn(get);
       },
 
       waitSelectedSquad: () => {
@@ -2631,6 +2642,7 @@ export const useGameStore = create<GameState>()(
           selectedSquadId: null,
           pendingMoveUndo: null,
         });
+        maybeAutoEndPlayerTurn(get);
       },
 
       engageEnemySquad: (attackerSquadId, defenderSquadId) => {
@@ -2772,6 +2784,8 @@ export const useGameStore = create<GameState>()(
           setTimeout(() => runEnemyStep(get, set), 160);
         } else if (nextMap.phase === 'enemy') {
           finishEnemyPhase(get, set);
+        } else {
+          maybeAutoEndPlayerTurn(get);
         }
       },
 
@@ -3023,6 +3037,13 @@ export const useGameStore = create<GameState>()(
           if (typeof state.isEndlessMode !== 'boolean') {
             state.isEndlessMode = (state.act ?? 1) > TOTAL_CAMPAIGN_ACTS;
           }
+          if (state.units) {
+            for (const uid of Object.keys(state.units)) {
+              if (state.units[uid]) {
+                state.units[uid] = { ...state.units[uid], gender: 'female' };
+              }
+            }
+          }
           if (Array.isArray(state.squads) && state.units) {
             state.squads = syncSquadAutoNames(state.squads, state.units);
           }
@@ -3138,13 +3159,15 @@ function completeTacticalVictory(
       ? st.chapterCampaign.steps[st.activeStepIndex]
       : null;
 
+  const existingPlayerNames = new Set(Object.values(nextPlayerUnits).map((u) => u.name));
   const reward = activeStep
     ? generateChapterVictoryReward(
         activeStep,
         st.relicIds,
         st.difficulty,
         playerMaxTier,
-        st.tacticalMap.customRewardGold
+        st.tacticalMap.customRewardGold,
+        existingPlayerNames
       )
     : {
         gold: 100,
@@ -3231,6 +3254,33 @@ function completeTacticalVictory(
 }
 
 // -------------------- Enemy AI Phase Sequencer Helpers --------------------
+function maybeAutoEndPlayerTurn(get: () => GameState) {
+  const st = get();
+  if (!st.tacticalMap || st.tacticalMap.phase !== 'player') return;
+  if (st.activeBattleResult || st.pendingMoveUndo) return;
+  const allUnits = { ...st.units, ...st.tacticalMap.enemyUnits };
+  const deployedPlayers = st.squads.filter((s) =>
+    st.tacticalMap!.playerSquadsDeployed.includes(s.id)
+  );
+  const alivePlayers = deployedPlayers.filter(
+    (s) => getSquadHpSummary(s, allUnits, st.relicIds).aliveCount > 0
+  );
+  if (alivePlayers.length === 0) return;
+  if (alivePlayers.every((s) => s.hasActed)) {
+    setTimeout(() => {
+      const latest = get();
+      if (
+        latest.tacticalMap &&
+        latest.tacticalMap.phase === 'player' &&
+        !latest.activeBattleResult &&
+        !latest.pendingMoveUndo
+      ) {
+        latest.endPlayerTurn();
+      }
+    }, 340);
+  }
+}
+
 function runEnemyStep(
   get: () => GameState,
   set: (partial: Partial<GameState>) => void

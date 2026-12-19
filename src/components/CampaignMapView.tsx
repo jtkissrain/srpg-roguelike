@@ -271,7 +271,7 @@ export const CampaignMapView: React.FC = () => {
             </div>
           </div>
         ) : (
-          <div className="w-[1060px] max-w-full flex items-center justify-between gap-2">
+          <div className="w-[1060px] max-w-full grid grid-cols-3 sm:grid-cols-6 gap-1.5">
             {Array.from({ length: TOTAL_CAMPAIGN_ACTS }, (_, idx) => {
               const ch = idx + 1;
               const meta = CHAPTER_METADATA[ch];
@@ -280,7 +280,7 @@ export const CampaignMapView: React.FC = () => {
               return (
                 <div
                   key={ch}
-                  className={`flex-1 px-3 py-2 rounded border text-center transition ${
+                  className={`px-2.5 py-1.5 rounded border text-center transition ${
                     isCurr
                       ? 'bg-[#362615] border-[#fbbf24] text-[#fde68a] shadow-lg'
                       : isPast
@@ -288,8 +288,8 @@ export const CampaignMapView: React.FC = () => {
                       : 'bg-black/40 border-[#8e7447]/25 text-[#7a6d59]'
                   }`}
                 >
-                  <div className="text-[10px] font-display tracking-wider">CHAPTER {ch}</div>
-                  <div className="text-xs font-bold truncate mt-0.5">
+                  <div className="text-[9px] font-display tracking-wider">CHAPTER {ch}</div>
+                  <div className="text-[11px] font-bold truncate mt-0.5">
                     {meta?.name.split('·')[1]?.trim() ?? `第${ch}章`}
                   </div>
                 </div>

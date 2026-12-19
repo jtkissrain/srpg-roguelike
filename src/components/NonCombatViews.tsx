@@ -630,7 +630,7 @@ export const EndScreenView: React.FC<{ victory: boolean }> = ({ victory }) => {
         </h2>
         <p className="text-sm text-[#c4b49a] mt-3 mb-7 leading-relaxed">
           {victory
-            ? '铁誓军团凯旋归来，东境六大要塞尽数光复！若仍意犹未尽，可保留当前全军、官职、装备与遗物，踏入「无尽深渊远征（第 7 幕 → ∞）」，晋升三阶职业、满编 9 人大将军战团，迎战无限升级的深渊军团！'
+            ? '铁誓军团历尽十二幕远征凯旋归来，东境、北境与红月王都尽数光复！若仍意犹未尽，可保留当前全军、官职、装备与遗物，踏入「无尽深渊远征（第 13 幕 → ∞）」，迎战无限升级的深渊军团！'
             : '战团暂时受挫撤回营地。调整 3×3 战阵搭配、官职封授与军械配装，再次吹响铁誓号角吧！'}
         </p>
         {victory && (
@@ -640,7 +640,7 @@ export const EndScreenView: React.FC<{ victory: boolean }> = ({ victory }) => {
               className="btn-gold w-full py-3.5 rounded font-bold text-base flex items-center justify-center gap-2 cursor-pointer shadow-[0_0_24px_rgba(251,191,36,0.35)]"
             >
               <Sparkles className="w-5 h-5" />
-              <span>踏入无尽深渊远征（第 7 幕 → ∞ · 保留全军与装备）</span>
+              <span>踏入无尽深渊远征（第 13 幕 → ∞ · 保留全军与装备）</span>
             </button>
           </div>
         )}

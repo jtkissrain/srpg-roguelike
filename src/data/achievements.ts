@@ -155,7 +155,7 @@ export const ALL_FEATS: FeatDef[] = [
   {
     id: 'feat_enter_endless',
     title: '踏入无尽深渊',
-    description: '通关第 6 幕主线并踏入第 7 幕及以上的无尽深渊远征！',
+    description: '通关第 12 幕主线并踏入第 13 幕及以上的无尽深渊远征！',
     category: 'endless',
     rewardGold: 350,
     rewardEquipmentRarity: 'legendary',
@@ -274,7 +274,7 @@ export function evaluateFeatProgress(
       target = 3;
       break;
     case 'feat_enter_endless':
-      current = ctx.isEndlessMode || ctx.act > 6 ? 1 : 0;
+      current = ctx.isEndlessMode || ctx.act > 12 ? 1 : 0;
       target = 1;
       break;
   }

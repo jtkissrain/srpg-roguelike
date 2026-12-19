@@ -483,25 +483,318 @@ export const CHAPTER_STORY_SCRIPTS: Record<number, ChapterStoryScript> = {
     },
     postStoryBattle: {
       id: 'ch6_post',
-      title: '大结局 · 黎明初升，铁誓凯旋',
-      subtitle: '东境和平，圆满归乡',
+      title: '捷报 · 终末王座外庭告破',
+      subtitle: '第六章凯旋 · 北境远征揭幕',
       beats: [
         {
           speakerName: '战地纪年',
-          speakerTitle: '黎明新历元年',
-          text: '随着终末王座上空的血月红雾彻底消散，清朗的晨光洒满东境六座光复的城池。沿途百废俱兴，商队驼铃声再次响彻古道。',
+          speakerTitle: '东境光复纪',
+          text: '随着东境六大要塞尽数收复，商道重开、百姓安居。然而斥候从更北方的霜狼雪原带回急报：血月教团真正的主力大营仍在北境皇城！',
         },
         {
           speakerName: '叶知秋',
           speakerTitle: '圣堂大司祭',
           classId: 'acolyte',
-          text: '「清点完毕——八位队长与全军将士全部平安无恙！帝国议会的嘉奖令与庆功酒已经送到城门外了。」',
+          text: '「帝国元老院正式授予我们北伐总帅节杖与全新官职编制！全军士气高涨，无人伤亡，随时可以挥师北上！」',
         },
         {
           speakerName: '石明月',
-          speakerTitle: '铁誓军团大统帅',
+          speakerTitle: '铁誓军团总帅',
           classId: 'iron_vanguard',
-          text: '「这场硬仗打得漂亮！卸下重甲，大家一起回王都赴宴吧——铁誓八杰的传奇，从此传颂四方！」',
+          text: '「既然要一劳永逸还天下太平，咱们便一鼓作气直捣猩红皇城！第七章——霜狼雪原，出发！」',
+        },
+      ],
+    },
+  },
+  7: {
+    chapter: 7,
+    chapterName: '第七章 · 霜狼雪原',
+    chapterSubtitle: '北伐首战！横跨冰封雪原，直取霜狼公爵要塞',
+    opening: {
+      id: 'ch7_open',
+      title: '第七章 · 挥师霜狼雪原',
+      subtitle: '北伐征程全面开启',
+      beats: [
+        {
+          speakerName: '慕容雪',
+          speakerTitle: '先锋铁骑统领',
+          classId: 'squire_cavalier',
+          text: '「踏过东境关隘，北方的雪原一望无际！霜狼公爵芬里尔在这里经营了整整十年，正好拿他给咱们的新编制大军试刀！」',
+        },
+        {
+          speakerName: '石明月',
+          speakerTitle: '铁誓军团总帅',
+          classId: 'iron_vanguard',
+          text: '「雪地行军讲究步骑协同，注意占领沿途暖村与攻城弩炮台，稳步向霜狼冰封要塞推进。」',
+        },
+      ],
+    },
+    preStoryBattle: {
+      id: 'ch7_pre',
+      title: '第七章决战 · 霜狼冰封要塞',
+      subtitle: '战前军议',
+      beats: [
+        {
+          speakerName: '林清秋',
+          speakerTitle: '神射手队长',
+          classId: 'longbowman',
+          text: '「要塞三路驿道已被我军探明，霜狼公爵亲率七人重甲精锐镇守东北主城。多路包抄，让他首尾难顾！」',
+        },
+      ],
+    },
+    postStoryBattle: {
+      id: 'ch7_post',
+      title: '捷报 · 霜狼要塞光复',
+      subtitle: '第七章凯旋',
+      beats: [
+        {
+          speakerName: '裴青鸾',
+          speakerTitle: '守备大将',
+          classId: 'iron_vanguard',
+          text: '「北境门户已开！要塞粮仓储备足够全军食用数月，下一站便是敌军的军械心脏——黑铁熔谷！」',
+        },
+      ],
+    },
+  },
+  8: {
+    chapter: 8,
+    chapterName: '第八章 · 黑铁熔谷',
+    chapterSubtitle: '突入火山军工堡垒，截断血月军团精钢兵甲补给',
+    opening: {
+      id: 'ch8_open',
+      title: '第八章 · 兵临黑铁熔谷',
+      subtitle: '三阶强敌初现锋芒',
+      beats: [
+        {
+          speakerName: '独孤绝',
+          speakerTitle: '突击队统领',
+          classId: 'oath_footman',
+          text: '「空气里全是铁匠铺淬火的味道！这里的火山铸城给叛军打造了无数重甲，抢下来以后全归我们铁誓军团锻造神兵！」',
+        },
+        {
+          speakerName: '苏曼卿',
+          speakerTitle: '秘术统领',
+          classId: 'hedge_mage',
+          text: '「敌军已经开始派出三阶巨像与大魔导师驻防，正好检验大家晋升三阶与强化神兵的威力！」',
+        },
+      ],
+    },
+    preStoryBattle: {
+      id: 'ch8_pre',
+      title: '第八章决战 · 黑铁火山铸城',
+      subtitle: '战前军议',
+      beats: [
+        {
+          speakerName: '石明月',
+          speakerTitle: '铁誓军团总帅',
+          classId: 'iron_vanguard',
+          text: '「铸城总督瓦尔坎自诩铁壁无敌。今日便以攻城破甲之阵踏平熔谷，升起我军战旗！」',
+        },
+      ],
+    },
+    postStoryBattle: {
+      id: 'ch8_post',
+      title: '捷报 · 黑铁铸城易主',
+      subtitle: '第八章凯旋',
+      beats: [
+        {
+          speakerName: '独孤绝',
+          speakerTitle: '突击队统领',
+          classId: 'oath_footman',
+          text: '「哈哈，铸城工匠们听说我们是来解放北境的，立刻主动帮全军免费打磨兵器！下一步直奔东海沉星古港！」',
+        },
+      ],
+    },
+  },
+  9: {
+    chapter: 9,
+    chapterName: '第九章 · 沉星古港',
+    chapterSubtitle: '三桥并进强渡海峡，击溃叛军东海舰队军团',
+    opening: {
+      id: 'ch9_open',
+      title: '第九章 · 进军沉星古港',
+      subtitle: '全军迈向三阶巅峰',
+      beats: [
+        {
+          speakerName: '拓跋烈',
+          speakerTitle: '游击统领',
+          classId: 'oath_footman',
+          text: '「海风吹得人神清气爽！沉星古港的三座跨海铁桥是通往皇城近海的咽喉，拿下港口，我们的海上补给线就能全面畅通！」',
+        },
+      ],
+    },
+    preStoryBattle: {
+      id: 'ch9_pre',
+      title: '第九章决战 · 沉星古港三桥会战',
+      subtitle: '战前军议',
+      beats: [
+        {
+          speakerName: '慕容雪',
+          speakerTitle: '先锋铁骑统领',
+          classId: 'squire_cavalier',
+          text: '「北中南三座大桥各有重兵把守。分派三路精锐战团同步强渡，互相策应，一举将提督奥古斯都赶下大海！」',
+        },
+      ],
+    },
+    postStoryBattle: {
+      id: 'ch9_post',
+      title: '捷报 · 沉星古港通航',
+      subtitle: '第九章凯旋',
+      beats: [
+        {
+          speakerName: '叶知秋',
+          speakerTitle: '圣堂大司祭',
+          classId: 'acolyte',
+          text: '「港口的灯塔重新点亮了！满载粮草与秘宝的帝国商船已经靠岸，接下来就该去拔除天空中那座诡异的永夜高塔了。」',
+        },
+      ],
+    },
+  },
+  10: {
+    chapter: 10,
+    chapterName: '第十章 · 永夜高塔',
+    chapterSubtitle: '踏入星界秘法迷宫，摧毁笼罩北境的血月天象核心',
+    opening: {
+      id: 'ch10_open',
+      title: '第十章 · 仰望永夜高塔',
+      subtitle: '三阶宗师云集对决',
+      beats: [
+        {
+          speakerName: '苏曼卿',
+          speakerTitle: '大魔导统领',
+          classId: 'hedge_mage',
+          text: '「整片大陆的血月红雾源头就在这座永夜高塔顶层。只要击碎魔导核心，久违的灿烂阳光就会重回北境！」',
+        },
+      ],
+    },
+    preStoryBattle: {
+      id: 'ch10_pre',
+      title: '第十章决战 · 永夜星界高塔',
+      subtitle: '战前军议',
+      beats: [
+        {
+          speakerName: '石明月',
+          speakerTitle: '铁誓军团总帅',
+          classId: 'iron_vanguard',
+          text: '「永夜大贤者拉扎勒斯擅长远程法术齐射。前排铁壁护阵、后排圣光驱散，稳扎稳打直捣高塔中枢！」',
+        },
+      ],
+    },
+    postStoryBattle: {
+      id: 'ch10_post',
+      title: '捷报 · 血月红雾驱散',
+      subtitle: '第十章凯旋',
+      beats: [
+        {
+          speakerName: '苏曼卿',
+          speakerTitle: '大魔导统领',
+          classId: 'hedge_mage',
+          text: '「快看天上——猩红雾气散开了，万里晴空重现！失去了天象庇护的猩红皇城，此刻已在我们兵锋之下！」',
+        },
+      ],
+    },
+  },
+  11: {
+    chapter: 11,
+    chapterName: '第十一章 · 猩红皇城外郭',
+    chapterSubtitle: '三道城垣破城总攻，击溃御林铁骑军团',
+    opening: {
+      id: 'ch11_open',
+      title: '第十一章 · 兵临猩红皇城',
+      subtitle: '总攻前夜',
+      beats: [
+        {
+          speakerName: '裴青鸾',
+          speakerTitle: '重甲大将',
+          classId: 'iron_vanguard',
+          text: '「历经十章血战，我们的战团早已成为帝国最锋利的铁拳。皇城外郭虽有三层高墙，也挡不住全军三阶将士的冲锋！」',
+        },
+      ],
+    },
+    preStoryBattle: {
+      id: 'ch11_pre',
+      title: '第十一章决战 · 猩红皇城外郭破城战',
+      subtitle: '战前军议',
+      beats: [
+        {
+          speakerName: '石明月',
+          speakerTitle: '铁誓军团总帅',
+          classId: 'iron_vanguard',
+          text: '「破开外郭大门，皇城圣殿便近在咫尺。全军列阵，三路总攻！」',
+        },
+      ],
+    },
+    postStoryBattle: {
+      id: 'ch11_post',
+      title: '捷报 · 皇城外郭告破',
+      subtitle: '第十一章凯旋',
+      beats: [
+        {
+          speakerName: '林清秋',
+          speakerTitle: '神射手统领',
+          classId: 'longbowman',
+          text: '「外城守军已经全面缴械投降！前方只剩下最后一座黎明圣殿——做好最后的整备，去迎接真正的大结局吧！」',
+        },
+      ],
+    },
+  },
+  12: {
+    chapter: 12,
+    chapterName: '第十二章 · 黎明圣殿终战',
+    chapterSubtitle: '十二章收官史诗总决战！九宫满编大军彻底开创盛世黎明',
+    opening: {
+      id: 'ch12_open',
+      title: '第十二章 · 黎明前的最后决战',
+      subtitle: '铁誓全军誓师',
+      beats: [
+        {
+          speakerName: '石明月',
+          speakerTitle: '铁誓大将军',
+          classId: 'iron_vanguard',
+          text: '「从第一幕的灰烬哨站一路走到今日的十二幕圣殿门前，每一位姐妹都成长为了独当一面的传奇名将！」',
+        },
+        {
+          speakerName: '叶知秋',
+          speakerTitle: '炽天使大司祭',
+          classId: 'acolyte',
+          text: '「圣光与铁誓同在。打完这一仗，天下便彻底太平了！」',
+        },
+      ],
+    },
+    preStoryBattle: {
+      id: 'ch12_pre',
+      title: '终章决战 · 黎明圣殿大决战',
+      subtitle: '最终誓师',
+      beats: [
+        {
+          speakerName: '石明月',
+          speakerTitle: '铁誓大将军',
+          classId: 'iron_vanguard',
+          text: '「血月皇帝莫德雷德就在正殿王座之上。全军九宫满编，三路齐驱——铁誓所向，万胜凯旋！」',
+        },
+      ],
+    },
+    postStoryBattle: {
+      id: 'ch12_post',
+      title: '大结局 · 十二章功成，盛世黎明',
+      subtitle: '天下承平，铁誓传奇永存',
+      beats: [
+        {
+          speakerName: '战地纪年',
+          speakerTitle: '黎明新历元年',
+          text: '血月皇帝轰然落败，圣殿穹顶洒下万丈金光。自东境至北疆十二大行省尽归和平，商旅云集、万民欢庆。',
+        },
+        {
+          speakerName: '叶知秋',
+          speakerTitle: '炽天使大司祭',
+          classId: 'acolyte',
+          text: '「全军清点完毕——所有将士平安凯旋！庆功大典与漫天烟火已经在圣殿广场准备就绪啦！」',
+        },
+        {
+          speakerName: '石明月',
+          speakerTitle: '铁誓帝国大将军',
+          classId: 'iron_vanguard',
+          text: '「这一路并肩同行，无怨无悔！举杯共庆盛世黎明——若各位仍想继续切磋试炼，无尽深渊的大门也随时为我们敞开！」',
         },
       ],
     },
