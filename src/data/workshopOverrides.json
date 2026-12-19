@@ -23,76 +23,76 @@
       },
       "2": {
         "statMult": 1,
-        "levelOffset": 20,
+        "levelOffset": 40,
         "squadCountDelta": 2,
         "maxSquadSize": 4,
         "hpMult": 1
       },
       "3": {
         "statMult": 1,
-        "levelOffset": 30,
+        "levelOffset": 50,
         "squadCountDelta": 2,
         "maxSquadSize": 5,
         "hpMult": 1
       },
       "4": {
         "statMult": 1,
-        "levelOffset": 40,
+        "levelOffset": 60,
         "squadCountDelta": 4,
         "maxSquadSize": 6,
         "hpMult": 1
       },
       "5": {
         "statMult": 1,
-        "levelOffset": 40,
+        "levelOffset": 60,
         "squadCountDelta": 4,
         "maxSquadSize": 6,
         "hpMult": 1
       },
       "6": {
         "statMult": 1,
-        "levelOffset": 45,
+        "levelOffset": 60,
         "squadCountDelta": 4,
         "maxSquadSize": 7,
         "hpMult": 1
       },
       "7": {
         "statMult": 1,
-        "levelOffset": 45,
+        "levelOffset": 70,
         "squadCountDelta": 6,
         "maxSquadSize": 6
       },
       "8": {
         "statMult": 1,
-        "levelOffset": 50,
+        "levelOffset": 70,
         "squadCountDelta": 6,
         "maxSquadSize": 6
       },
       "9": {
         "statMult": 1,
-        "levelOffset": 50,
+        "levelOffset": 70,
         "squadCountDelta": 6,
         "maxSquadSize": 6
       },
       "10": {
         "statMult": 1,
-        "levelOffset": 55,
+        "levelOffset": 80,
         "squadCountDelta": 6,
         "maxSquadSize": 6
       },
       "11": {
         "statMult": 1,
-        "levelOffset": 55,
+        "levelOffset": 80,
         "squadCountDelta": 6,
         "maxSquadSize": 6
       },
       "12": {
         "statMult": 1,
-        "levelOffset": 60,
+        "levelOffset": 80,
         "squadCountDelta": 6,
         "maxSquadSize": 6
       }
     },
-    "globalEnemyHpMult": 3
+    "globalEnemyHpMult": 5
   }
 }
